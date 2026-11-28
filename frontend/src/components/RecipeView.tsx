@@ -1,17 +1,14 @@
 'use client';
 
-import {
-  Box,
-  Chip,
-  Divider,
-  Link,
-  List,
-  ListItem,
-  ListItemText,
-  Paper,
-  Stack,
-  Typography,
-} from '@mui/material';
+import { Box, ButtonBase, Chip, Link, Paper, Stack, Typography, alpha } from '@mui/material';
+import CheckIcon from '@mui/icons-material/Check';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked';
+import ScheduleIcon from '@mui/icons-material/Schedule';
+import LocalFireDepartmentIcon from '@mui/icons-material/LocalFireDepartmentOutlined';
+import TimerIcon from '@mui/icons-material/TimerOutlined';
+import RestaurantIcon from '@mui/icons-material/RestaurantOutlined';
+import { useEffect, useState, type ReactNode } from 'react';
 import { youTubeEmbedUrl } from '../lib/youtube';
 import { isDisplayableImageUrl } from '../lib/recipeImage';
 import { useTranslation } from '../i18n/LanguageProvider';
@@ -38,68 +35,131 @@ export type RecipeViewData = {
   imageUrl?: string;
 };
 
-/** Read-only recipe body, shared by the detail page and public share links. */
-export function RecipeView({ recipe }: { recipe: RecipeViewData }) {
-  const { t } = useTranslation();
+const sectionTitleSx = { fontWeight: 700, mb: 0.5 } as const;
+
+/**
+ * Recipe body shared by the detail page and public share links. Ticking off
+ * ingredients and steps is a cooking aid only, kept in local state.
+ */
+export function RecipeView({ recipe, actions }: { recipe: RecipeViewData; actions?: ReactNode }) {
+  const { t, tPlural } = useTranslation();
+  const [readyIngredients, setReadyIngredients] = useState<Set<number>>(new Set());
+  const [doneSteps, setDoneSteps] = useState<Set<number>>(new Set());
+
+  useEffect(() => {
+    setReadyIngredients(new Set());
+    setDoneSteps(new Set());
+  }, [recipe.id]);
+
+  const toggle = (setter: typeof setDoneSteps, index: number) =>
+    setter((prev) => {
+      const next = new Set(prev);
+      if (next.has(index)) next.delete(index);
+      else next.add(index);
+      return next;
+    });
 
   const totalTime =
     recipe.prepTime != null || recipe.cookTime != null
       ? (recipe.prepTime ?? 0) + (recipe.cookTime ?? 0)
       : null;
+  const ingredients = recipe.ingredients ?? [];
   const instructionSteps = (recipe.instructions ?? []).filter((step) => step.trim() !== '');
   const videoEmbedUrl = recipe.videoUrl ? youTubeEmbedUrl(recipe.videoUrl) : null;
+  const hasImage = isDisplayableImageUrl(recipe.imageUrl);
+
+  const stats = [
+    recipe.prepTime != null
+      ? { key: 'prep', icon: <TimerIcon />, label: t('detail.stat.prep'), value: t('detail.minutes', { minutes: recipe.prepTime }) }
+      : null,
+    recipe.cookTime != null
+      ? { key: 'cook', icon: <LocalFireDepartmentIcon />, label: t('detail.stat.cook'), value: t('detail.minutes', { minutes: recipe.cookTime }) }
+      : null,
+    totalTime != null
+      ? { key: 'total', icon: <ScheduleIcon />, label: t('detail.stat.total'), value: t('detail.minutes', { minutes: totalTime }) }
+      : null,
+    recipe.servings != null
+      ? { key: 'servings', icon: <RestaurantIcon />, label: t('detail.stat.servings'), value: String(recipe.servings) }
+      : null,
+  ].filter((stat): stat is NonNullable<typeof stat> => stat !== null);
 
   return (
-    <Paper elevation={2} sx={{ p: { xs: 3, sm: 4 } }}>
-      {isDisplayableImageUrl(recipe.imageUrl) ? (
+    <Stack spacing={3}>
+      {hasImage ? (
         <Box
-          component="img"
-          src={recipe.imageUrl}
-          alt={recipe.title}
           sx={{
-            width: '100%',
-            maxHeight: 360,
-            objectFit: 'cover',
-            borderRadius: 1,
-            mb: 3,
-            display: 'block',
+            position: 'relative',
+            borderRadius: 4,
+            overflow: 'hidden',
+            aspectRatio: { xs: '4 / 3', sm: '16 / 9' },
+            maxHeight: 420,
+            bgcolor: 'background.elevated',
           }}
-        />
+        >
+          <Box
+            component="img"
+            src={recipe.imageUrl}
+            alt={recipe.title}
+            sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+          />
+          <Box
+            sx={{
+              position: 'absolute',
+              inset: 0,
+              background: 'linear-gradient(to top, rgba(0,0,0,0.55), transparent 50%)',
+            }}
+          />
+        </Box>
       ) : null}
 
-      <Typography variant="h4" component="h1" gutterBottom>
-        {recipe.title}
-      </Typography>
-
-      {recipe.description ? (
-        <Typography variant="body1" color="text.secondary" sx={{ mb: 2 }}>
-          {recipe.description}
+      <Box>
+        <Typography
+          variant="h4"
+          component="h1"
+          sx={{ fontWeight: 800, letterSpacing: '-0.02em', fontSize: { xs: '1.75rem', sm: '2.25rem' } }}
+        >
+          {recipe.title}
         </Typography>
+        {recipe.description ? (
+          <Typography variant="body1" color="text.secondary" sx={{ mt: 1 }}>
+            {recipe.description}
+          </Typography>
+        ) : null}
+      </Box>
+
+      {stats.length > 0 ? (
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: `repeat(${stats.length}, 1fr)` },
+            gap: 1.5,
+          }}
+        >
+          {stats.map((stat) => (
+            <Paper key={stat.key} sx={{ p: 1.5, textAlign: 'center', borderRadius: 3 }}>
+              <Box sx={{ color: 'primary.main', display: 'flex', justifyContent: 'center' }}>
+                {stat.icon}
+              </Box>
+              <Typography variant="subtitle1" sx={{ fontWeight: 700, lineHeight: 1.3 }}>
+                {stat.value}
+              </Typography>
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                sx={{ textTransform: 'uppercase', letterSpacing: 0.8, fontWeight: 600 }}
+              >
+                {stat.label}
+              </Typography>
+            </Paper>
+          ))}
+        </Box>
       ) : null}
 
-      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 3 }}>
-        {recipe.prepTime != null ? (
-          <Chip size="small" label={t('recipes.chip.prep', { minutes: recipe.prepTime })} />
-        ) : null}
-        {recipe.cookTime != null ? (
-          <Chip size="small" label={t('recipes.chip.cook', { minutes: recipe.cookTime })} />
-        ) : null}
-        {totalTime != null ? (
-          <Chip size="small" color="primary" label={t('recipes.chip.total', { minutes: totalTime })} />
-        ) : null}
-        {recipe.servings != null ? (
-          <Chip size="small" label={t('recipes.chip.servings', { count: recipe.servings })} />
-        ) : null}
-        {recipe.tags?.map((tag) => (
-          <Chip key={tag} size="small" variant="outlined" label={tag} />
-        ))}
-      </Stack>
-
-      <Divider sx={{ mb: 3 }} />
+      {actions ? <Box>{actions}</Box> : null}
 
       {videoEmbedUrl ? (
-        <>
-          <Typography variant="h6" component="h2" gutterBottom>
+        <Box>
+          <Typography variant="h6" component="h2" sx={sectionTitleSx} gutterBottom>
             {t('detail.video')}
           </Typography>
           <Box
@@ -107,8 +167,7 @@ export function RecipeView({ recipe }: { recipe: RecipeViewData }) {
               position: 'relative',
               width: '100%',
               pt: '56.25%',
-              mb: 3,
-              borderRadius: 1,
+              borderRadius: 3,
               overflow: 'hidden',
             }}
           >
@@ -118,71 +177,175 @@ export function RecipeView({ recipe }: { recipe: RecipeViewData }) {
               title={t('detail.video')}
               allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
               allowFullScreen
-              sx={{
-                position: 'absolute',
-                inset: 0,
-                width: '100%',
-                height: '100%',
-                border: 0,
-              }}
+              sx={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0 }}
             />
           </Box>
-        </>
+        </Box>
       ) : null}
 
-      <Typography variant="h6" component="h2" gutterBottom>
-        {t('detail.ingredients')}
-      </Typography>
-      {recipe.ingredients && recipe.ingredients.length > 0 ? (
-        <List dense disablePadding sx={{ mb: 3 }}>
-          {recipe.ingredients.map((ing, index) => (
-            <ListItem key={ing.id ?? `${ing.name}-${index}`} disableGutters sx={{ py: 0.5 }}>
-              <ListItemText
-                primary={[ing.name, ing.amount || '', ing.unit || '']
+      <Box>
+        <Typography variant="h6" component="h2" sx={sectionTitleSx}>
+          {t('detail.ingredients')}
+        </Typography>
+        {ingredients.length > 0 ? (
+          <>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+              {tPlural('detail.ingredientCount', ingredients.length, { count: ingredients.length })}
+            </Typography>
+            <Paper sx={{ overflow: 'hidden' }}>
+              {ingredients.map((ing, index) => {
+                const ready = readyIngredients.has(index);
+                const amount = [ing.amount || '', ing.unit || '']
                   .map((part) => String(part).trim())
                   .filter((part) => part !== '')
-                  .join(' ')}
-              />
-            </ListItem>
-          ))}
-        </List>
-      ) : (
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-          {t('detail.noIngredients')}
-        </Typography>
-      )}
+                  .join(' ');
+                return (
+                  <ButtonBase
+                    key={ing.id ?? `${ing.name}-${index}`}
+                    role="checkbox"
+                    aria-checked={ready}
+                    aria-label={t('detail.ingredientTickAria', { name: ing.name })}
+                    onClick={() => toggle(setReadyIngredients, index)}
+                    sx={{
+                      width: '100%',
+                      justifyContent: 'flex-start',
+                      textAlign: 'left',
+                      gap: 1.5,
+                      px: 2,
+                      py: 1.5,
+                      borderTop: index === 0 ? 0 : 1,
+                      borderColor: 'divider',
+                    }}
+                  >
+                    {ready ? (
+                      <CheckCircleIcon color="secondary" />
+                    ) : (
+                      <RadioButtonUncheckedIcon sx={{ color: 'text.disabled' }} />
+                    )}
+                    <Typography
+                      sx={{
+                        flex: 1,
+                        minWidth: 0,
+                        fontWeight: 500,
+                        textDecoration: ready ? 'line-through' : 'none',
+                        color: ready ? 'text.secondary' : 'text.primary',
+                      }}
+                    >
+                      {ing.name}
+                    </Typography>
+                    {amount ? (
+                      <Typography
+                        variant="body2"
+                        sx={{ color: 'warning.main', fontWeight: 600, whiteSpace: 'nowrap' }}
+                      >
+                        {amount}
+                      </Typography>
+                    ) : null}
+                  </ButtonBase>
+                );
+              })}
+            </Paper>
+          </>
+        ) : (
+          <Typography variant="body2" color="text.secondary">
+            {t('detail.noIngredients')}
+          </Typography>
+        )}
+      </Box>
 
       {instructionSteps.length > 0 ? (
-        <>
-          <Typography variant="h6" component="h2" gutterBottom>
+        <Box>
+          <Typography variant="h6" component="h2" sx={sectionTitleSx}>
             {t('detail.instructions')}
           </Typography>
-          <Box component="ol" sx={{ pl: 3, m: 0 }}>
-            {instructionSteps.map((step, index) => (
-              <Box component="li" key={index} sx={{ mb: 1.5 }}>
-                <Typography variant="body1">{step}</Typography>
-              </Box>
-            ))}
-          </Box>
-        </>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+            {tPlural('detail.stepCount', instructionSteps.length, { count: instructionSteps.length })}
+          </Typography>
+          <Stack component="ol" spacing={1.5} sx={{ p: 0, m: 0, listStyle: 'none' }}>
+            {instructionSteps.map((step, index) => {
+              const done = doneSteps.has(index);
+              return (
+                <Paper
+                  component="li"
+                  key={index}
+                  sx={{
+                    p: 2,
+                    display: 'flex',
+                    gap: 2,
+                    alignItems: 'flex-start',
+                    opacity: done ? 0.6 : 1,
+                    transition: 'opacity 0.2s',
+                  }}
+                >
+                  <Box
+                    aria-hidden
+                    sx={{
+                      flexShrink: 0,
+                      width: 32,
+                      height: 32,
+                      borderRadius: '50%',
+                      display: 'grid',
+                      placeItems: 'center',
+                      fontWeight: 700,
+                      fontFamily: 'var(--font-headline)',
+                      bgcolor: (theme) => alpha(theme.palette.primary.main, 0.15),
+                      color: 'primary.main',
+                    }}
+                  >
+                    {index + 1}
+                  </Box>
+                  <Typography
+                    variant="body1"
+                    sx={{ flex: 1, pt: 0.5, textDecoration: done ? 'line-through' : 'none' }}
+                  >
+                    {step}
+                  </Typography>
+                  <ButtonBase
+                    role="checkbox"
+                    aria-checked={done}
+                    aria-label={t('detail.stepDoneAria', { number: index + 1 })}
+                    onClick={() => toggle(setDoneSteps, index)}
+                    sx={{
+                      flexShrink: 0,
+                      width: 32,
+                      height: 32,
+                      borderRadius: '50%',
+                      border: 2,
+                      borderColor: done ? 'secondary.main' : 'divider',
+                      bgcolor: done ? 'secondary.main' : 'transparent',
+                      color: done ? 'secondary.contrastText' : 'text.disabled',
+                    }}
+                  >
+                    <CheckIcon fontSize="small" />
+                  </ButtonBase>
+                </Paper>
+              );
+            })}
+          </Stack>
+        </Box>
+      ) : null}
+
+      {recipe.tags && recipe.tags.length > 0 ? (
+        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+          {recipe.tags.map((tag) => (
+            <Chip key={tag} size="small" color="primary" label={`#${tag}`} />
+          ))}
+        </Stack>
       ) : null}
 
       {recipe.sourceUrl ? (
-        <>
-          <Divider sx={{ my: 3 }} />
-          <Typography variant="body2" color="text.secondary">
-            {t('recipe.source')}:{' '}
-            <Link
-              href={recipe.sourceUrl}
-              target="_blank"
-              rel="noopener noreferrer nofollow"
-              title={t('recipe.sourceOpen')}
-            >
-              {recipe.sourceUrl}
-            </Link>
-          </Typography>
-        </>
+        <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+          {t('recipe.source')}:{' '}
+          <Link
+            href={recipe.sourceUrl}
+            target="_blank"
+            rel="noopener noreferrer nofollow"
+            title={t('recipe.sourceOpen')}
+          >
+            {recipe.sourceUrl}
+          </Link>
+        </Typography>
       ) : null}
-    </Paper>
+    </Stack>
   );
 }

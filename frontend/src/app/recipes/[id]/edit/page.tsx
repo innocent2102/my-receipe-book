@@ -4,18 +4,13 @@ import {
   Container,
   Typography,
   Box,
-  AppBar,
-  Toolbar,
   IconButton,
   Paper,
   CircularProgress,
   Alert,
 } from '@mui/material';
-import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import { AppHeader } from '../../../../components/AppHeader';
 import CloseIcon from '@mui/icons-material/Close';
-import { ThemeToggle } from '../../../../components/ThemeToggle';
-import { LanguageToggle } from '../../../../components/LanguageToggle';
-import { UserMenu } from '../../../../components/UserMenu';
 import { RecipeForm, RecipeFormValues } from '../../../../components/RecipeForm';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
@@ -142,24 +137,7 @@ export default function EditRecipePage() {
 
   return (
     <>
-      <AppBar position="static">
-        <Toolbar>
-          <IconButton
-            edge="start"
-            color="inherit"
-            onClick={() => router.push(detailUrl)}
-            sx={{ mr: 2 }}
-          >
-            <ArrowBackIcon />
-          </IconButton>
-          <Typography variant="h6" component="div" sx={{ flexGrow: 1 }}>
-            {t('edit.appBarTitle')}
-          </Typography>
-          <LanguageToggle />
-          <ThemeToggle />
-          <UserMenu />
-        </Toolbar>
-      </AppBar>
+      <AppHeader title={t('edit.appBarTitle')} back={detailUrl} />
 
       <Container maxWidth="md" sx={{ mt: 4, mb: 4 }}>
         {error && (

@@ -2,26 +2,31 @@
 
 import {
   Container,
-  Typography,
   Box,
-  AppBar,
-  Toolbar,
   Button,
   CircularProgress,
   Alert,
+  IconButton,
+  ListItemIcon,
+  ListItemText,
+  Menu,
+  MenuItem,
   Snackbar,
+  Stack,
+  Tooltip,
 } from '@mui/material';
-import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import CalendarMonthIcon from '@mui/icons-material/CalendarMonthOutlined';
 import DownloadIcon from '@mui/icons-material/Download';
 import EditIcon from '@mui/icons-material/Edit';
-import ShoppingCartIcon from '@mui/icons-material/ShoppingCart';
+import MoreVertIcon from '@mui/icons-material/MoreVert';
+import ShoppingCartIcon from '@mui/icons-material/ShoppingCartOutlined';
 import ShareIcon from '@mui/icons-material/Share';
 import { AddToGroceryDialog } from '../../../components/AddToGroceryDialog';
 import { RecipeView } from '../../../components/RecipeView';
 import { ShareRecipeDialog } from '../../../components/ShareRecipeDialog';
-import { ThemeToggle } from '../../../components/ThemeToggle';
-import { LanguageToggle } from '../../../components/LanguageToggle';
-import { UserMenu } from '../../../components/UserMenu';
+import { PlanRecipeDialog } from '../../../components/PlanRecipeDialog';
+import { AppHeader } from '../../../components/AppHeader';
+import { isoDate } from '../../../lib/week';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
@@ -69,6 +74,9 @@ export default function RecipeDetailPage() {
   const [groceryAdded, setGroceryAdded] = useState<number | null>(null);
   const [usingOfflineCopy, setUsingOfflineCopy] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [moreAnchor, setMoreAnchor] = useState<HTMLElement | null>(null);
+  const [planOpen, setPlanOpen] = useState(false);
+  const [planNotice, setPlanNotice] = useState<string | null>(null);
 
   const callbackUrl = recipeId ? `/recipes/${encodeURIComponent(recipeId)}` : '/recipes';
 
@@ -142,72 +150,68 @@ export default function RecipeDetailPage() {
 
   return (
     <>
-      <AppBar position="static">
-        <Toolbar>
-          <Typography variant="h6" component="div" sx={{ flexGrow: 1 }}>
-            {t('detail.title')}
-          </Typography>
-          <OfflineIndicator online={online} />
-          <LanguageToggle />
-          <ThemeToggle />
-          <UserMenu />
-        </Toolbar>
-      </AppBar>
-
-      <Container maxWidth="md" sx={{ mt: 4, mb: 4 }}>
-        <Box
-          sx={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: 2,
-            mb: 3,
-          }}
-        >
-          <Button startIcon={<ArrowBackIcon />} onClick={() => router.push('/recipes')}>
-            {t('detail.back')}
-          </Button>
-          <Box sx={{ display: 'flex', gap: 1 }}>
-            <Button
-              variant="contained"
-              color="secondary"
-              startIcon={<ShoppingCartIcon />}
-              onClick={() => setGroceryOpen(true)}
-              disabled={!groceryCandidates.length}
-            >
-              {t('grocery.addToList')}
-            </Button>
-            <Button
-              variant="contained"
-              startIcon={<EditIcon />}
-              onClick={() => {
-                if (recipe) router.push(`/recipes/${encodeURIComponent(recipe.id)}/edit`);
-              }}
-              disabled={!recipe || !online}
-            >
-              {t('common.edit')}
-            </Button>
-            <Button
-              variant="outlined"
-              startIcon={<ShareIcon />}
-              onClick={() => setShareOpen(true)}
-              disabled={!recipe || !online}
-            >
-              {t('share.action')}
-            </Button>
-            <Button
-              variant="outlined"
-              startIcon={<DownloadIcon />}
-              onClick={() => {
-                if (recipe) downloadRecipeExport([recipe], slugify(recipe.title));
-              }}
+      <AppHeader
+        title={t('detail.title')}
+        back="/recipes"
+        backLabel={t('detail.back')}
+        status={<OfflineIndicator online={online} />}
+        actions={
+          <>
+            <Tooltip title={t('share.action')}>
+              <span>
+                <IconButton
+                  aria-label={t('share.action')}
+                  onClick={() => setShareOpen(true)}
+                  disabled={!recipe || !online}
+                >
+                  <ShareIcon />
+                </IconButton>
+              </span>
+            </Tooltip>
+            <IconButton
+              aria-label={t('recipes.moreActions')}
+              onClick={(e) => setMoreAnchor(e.currentTarget)}
               disabled={!recipe}
             >
-              {t('common.export')}
-            </Button>
-          </Box>
-        </Box>
+              <MoreVertIcon />
+            </IconButton>
+          </>
+        }
+      />
 
+      <Menu
+        anchorEl={moreAnchor}
+        open={Boolean(moreAnchor)}
+        onClose={() => setMoreAnchor(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+      >
+        <MenuItem
+          disabled={!online}
+          onClick={() => {
+            setMoreAnchor(null);
+            if (recipe) router.push(`/recipes/${encodeURIComponent(recipe.id)}/edit`);
+          }}
+        >
+          <ListItemIcon>
+            <EditIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText>{t('common.edit')}</ListItemText>
+        </MenuItem>
+        <MenuItem
+          onClick={() => {
+            setMoreAnchor(null);
+            if (recipe) downloadRecipeExport([recipe], slugify(recipe.title));
+          }}
+        >
+          <ListItemIcon>
+            <DownloadIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText>{t('common.export')}</ListItemText>
+        </MenuItem>
+      </Menu>
+
+      <Container maxWidth="md" sx={{ mt: { xs: 2, sm: 3 }, mb: 4 }}>
         {error && (
           <Alert severity="error" sx={{ mb: 3 }}>
             {error}
@@ -225,9 +229,62 @@ export default function RecipeDetailPage() {
             <CircularProgress />
           </Box>
         ) : recipe ? (
-          <RecipeView recipe={recipe} />
+          <RecipeView
+            recipe={recipe}
+            actions={
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+                <Button
+                  fullWidth
+                  size="large"
+                  variant="contained"
+                  startIcon={<ShoppingCartIcon />}
+                  onClick={() => setGroceryOpen(true)}
+                  disabled={!groceryCandidates.length}
+                >
+                  {t('detail.toShoppingList')}
+                </Button>
+                <Button
+                  fullWidth
+                  size="large"
+                  variant="outlined"
+                  startIcon={<CalendarMonthIcon />}
+                  onClick={() => setPlanOpen(true)}
+                  disabled={!online}
+                >
+                  {t('detail.planMeal')}
+                </Button>
+              </Stack>
+            }
+          />
         ) : null}
       </Container>
+
+      <PlanRecipeDialog
+        open={planOpen}
+        recipe={recipe ?? undefined}
+        defaultDate={isoDate(new Date())}
+        onClose={() => setPlanOpen(false)}
+        onPlanned={(title) => setPlanNotice(t('planner.added', { title }))}
+      />
+
+      <Snackbar
+        open={planNotice !== null}
+        autoHideDuration={5000}
+        onClose={() => setPlanNotice(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      >
+        <Alert
+          severity="success"
+          onClose={() => setPlanNotice(null)}
+          action={
+            <Button color="inherit" size="small" onClick={() => router.push('/planner')}>
+              {t('planner.viewPlan')}
+            </Button>
+          }
+        >
+          {planNotice}
+        </Alert>
+      </Snackbar>
 
       <ShareRecipeDialog
         open={shareOpen}

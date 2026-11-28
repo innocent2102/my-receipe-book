@@ -21,8 +21,10 @@ const en: FeatureSection[] = [
     items: [
       'Add recipes with a title, description, prep and cook time, servings, ingredients, step-by-step instructions and tags.',
       'Edit any recipe later, or delete it with a confirmation step so nothing disappears by accident.',
-      'Browse a clear list that shows the ingredients at a glance, together with time, servings and tag chips.',
-      'Open a recipe to see the full ingredient list and numbered steps. Empty sections are simply hidden.',
+      'Browse your recipes as cards — photos up front, with the ingredients, time, servings and tags at a glance.',
+      'Open a recipe to see a large photo, time and servings tiles, the ingredient list and numbered steps. Empty sections are simply hidden.',
+      'While cooking, tick off ingredients as you get them ready and mark each step as done.',
+      'Send the ingredients to your shopping list or plan the meal with one tap from the recipe page.',
     ],
   },
   {
@@ -78,7 +80,7 @@ const en: FeatureSection[] = [
       'Add your own items by hand, with the same ingredient suggestions.',
       'The same ingredient in the same unit is merged into one line with the amounts added up.',
       'Tick items off, mark or unmark everything at once, remove single items or clear everything you already bought.',
-      'Items you still need stay at the top of the list.',
+      'Items you still need stay at the top of the list, and what you already bought moves to a separate "Bought" section.',
     ],
   },
   {
@@ -97,6 +99,7 @@ const en: FeatureSection[] = [
     summary: 'Decide what you cook on which day.',
     items: [
       'A week at a glance, Monday to Sunday, with today highlighted.',
+      'Jump to any day from the strip of day chips at the top — a dot shows which days already have meals.',
       'Put any recipe on a day, with an optional time, from the planner or from a recipe row.',
       'Remove a meal or jump straight to the recipe from the plan.',
       'Browse previous and next weeks, and come back to this week with one click.',
@@ -124,6 +127,7 @@ const en: FeatureSection[] = [
       'Import an exported file into any account — up to 500 recipes at a time.',
       'Invalid files are reported, recipes without a title are skipped, and you are told exactly how many were imported.',
       'Import a recipe from a website: paste the link and the app reads the recipe from the page.',
+      'Works with the standard recipe format used by most cooking sites (schema.org), including step sections, cooking times, photos, YouTube videos, categories and keywords.',
       'Quantities and units are recognised in Polish and English, including fractions and ranges.',
       'The imported recipe opens as a draft in the recipe form, so you can correct anything before saving it.',
       'The original address is saved with the recipe and shown as a source link.',
@@ -148,7 +152,9 @@ const en: FeatureSection[] = [
     items: [
       'Full Polish and English translations, including correct plural forms.',
       'The language is detected from your browser and your choice is remembered.',
-      'Light and dark theme that follows your system setting and remembers what you pick.',
+      'Light and dark theme that follows your system setting and remembers what you pick — a warm, kitchen-inspired look in both.',
+      'Change the theme and language on the Settings page, where you also see your account and can sign out.',
+      'Move between recipes, planned recipes, the planner, the shopping list and settings with the tabs at the top, or the bottom bar on your phone.',
       'Responsive layout for phone, tablet and desktop.',
     ],
   },
@@ -172,8 +178,10 @@ const pl: FeatureSection[] = [
     items: [
       'Dodawaj przepisy z tytułem, opisem, czasem przygotowania i gotowania, liczbą porcji, składnikami, krokami oraz tagami.',
       'Edytuj przepis w dowolnej chwili lub usuń go — z potwierdzeniem, żeby nic nie zniknęło przez przypadek.',
-      'Przeglądaj czytelną listę ze składnikami na pierwszy rzut oka oraz etykietami czasu, porcji i tagów.',
-      'Otwórz przepis, aby zobaczyć pełną listę składników i ponumerowane kroki. Puste sekcje są po prostu ukrywane.',
+      'Przeglądaj przepisy jako karty — ze zdjęciem na pierwszym planie oraz składnikami, czasem, porcjami i tagami na pierwszy rzut oka.',
+      'Otwórz przepis, aby zobaczyć duże zdjęcie, kafelki z czasem i porcjami, listę składników i ponumerowane kroki. Puste sekcje są po prostu ukrywane.',
+      'Podczas gotowania odhaczaj przygotowane składniki i oznaczaj kolejne kroki jako wykonane.',
+      'Jednym dotknięciem na stronie przepisu wyślij składniki na listę zakupów albo zaplanuj posiłek.',
     ],
   },
   {
@@ -229,7 +237,7 @@ const pl: FeatureSection[] = [
       'Dodawaj własne pozycje ręcznie, z tymi samymi podpowiedziami składników.',
       'Ten sam składnik w tej samej jednostce jest łączony w jedną pozycję z zsumowaną ilością.',
       'Odhaczaj pozycje, zaznaczaj lub odznaczaj wszystkie naraz, usuwaj pojedyncze wpisy albo wyczyść to, co już kupione.',
-      'Rzeczy do kupienia zostają na górze listy.',
+      'Rzeczy do kupienia zostają na górze listy, a to, co już kupione, trafia do osobnej sekcji „Kupione”.',
     ],
   },
   {
@@ -248,6 +256,7 @@ const pl: FeatureSection[] = [
     summary: 'Zdecyduj, co gotujesz którego dnia.',
     items: [
       'Cały tydzień na jednym ekranie, od poniedziałku do niedzieli, z wyróżnionym dzisiejszym dniem.',
+      'Przeskocz do wybranego dnia z paska dni u góry — kropka pokazuje, które dni mają już posiłki.',
       'Dodaj dowolny przepis do wybranego dnia, opcjonalnie z godziną — z planu albo prosto z listy przepisów.',
       'Usuń posiłek albo przejdź z planu wprost do przepisu.',
       'Przeglądaj poprzednie i kolejne tygodnie, a jednym kliknięciem wróć do bieżącego.',
@@ -275,6 +284,7 @@ const pl: FeatureSection[] = [
       'Zaimportuj wyeksportowany plik na dowolne konto — do 500 przepisów naraz.',
       'Niepoprawne pliki są zgłaszane, przepisy bez tytułu pomijane, a na koniec widzisz dokładne podsumowanie.',
       'Zaimportuj przepis ze strony internetowej: wklej link, a aplikacja odczyta przepis ze strony.',
+      'Obsługiwany jest standardowy format przepisów używany przez większość serwisów kulinarnych (schema.org), łącznie z sekcjami kroków, czasami przygotowania, zdjęciami, filmami z YouTube, kategoriami i słowami kluczowymi.',
       'Ilości i jednostki rozpoznawane są po polsku i angielsku, łącznie z ułamkami i zakresami.',
       'Zaimportowany przepis otwiera się jako wersja robocza w formularzu, więc możesz wszystko poprawić przed zapisaniem.',
       'Oryginalny adres zapisywany jest razem z przepisem i pokazywany jako link do źródła.',
@@ -299,7 +309,9 @@ const pl: FeatureSection[] = [
     items: [
       'Pełne tłumaczenie polskie i angielskie, razem z poprawnymi formami liczby mnogiej.',
       'Język jest wykrywany z przeglądarki, a Twój wybór zapamiętywany.',
-      'Jasny i ciemny motyw zgodny z ustawieniem systemu, z zapamiętywaniem wyboru.',
+      'Jasny i ciemny motyw zgodny z ustawieniem systemu, z zapamiętywaniem wyboru — w obu ciepły, kuchenny wygląd.',
+      'Zmieniaj motyw i język na stronie Ustawień, gdzie widzisz też swoje konto i możesz się wylogować.',
+      'Przechodź między przepisami, zaplanowanymi, planem posiłków, listą zakupów i ustawieniami za pomocą zakładek u góry lub dolnego paska na telefonie.',
       'Układ dopasowany do telefonu, tabletu i komputera.',
     ],
   },

@@ -2,7 +2,6 @@
 
 import {
   Alert,
-  AppBar,
   Box,
   Button,
   CircularProgress,
@@ -10,23 +9,17 @@ import {
   IconButton,
   Paper,
   Snackbar,
-  Toolbar,
-  Tooltip,
   Typography,
 } from '@mui/material';
-import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import BookmarkRemoveIcon from '@mui/icons-material/BookmarkRemove';
-import EventNoteIcon from '@mui/icons-material/EventNote';
-import ShoppingCartIcon from '@mui/icons-material/ShoppingCart';
+import ShoppingCartIcon from '@mui/icons-material/ShoppingCartOutlined';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { AddToGroceryDialog, groceryCandidates } from '../../components/AddToGroceryDialog';
-import { RecipeRows, type RecipeSummary } from '../../components/RecipeRows';
+import { RecipeCards, type RecipeSummary } from '../../components/RecipeCards';
 import { OfflineIndicator } from '../../components/OfflineIndicator';
-import { ThemeToggle } from '../../components/ThemeToggle';
-import { LanguageToggle } from '../../components/LanguageToggle';
-import { UserMenu } from '../../components/UserMenu';
+import { AppHeader } from '../../components/AppHeader';
 import { useTranslation } from '../../i18n/LanguageProvider';
 import { useOnline } from '../../lib/useOnline';
 import { readOffline, writeOffline } from '../../lib/offlineStore';
@@ -135,46 +128,9 @@ export default function PlannedPage() {
 
   return (
     <>
-      <AppBar position="static">
-        <Toolbar>
-          <IconButton
-            edge="start"
-            color="inherit"
-            aria-label={t('planned.backAria')}
-            onClick={() => router.push('/recipes')}
-            sx={{ mr: 1 }}
-          >
-            <ArrowBackIcon />
-          </IconButton>
-          <Typography variant="h6" component="div" sx={{ flexGrow: 1 }}>
-            {t('planned.title')}
-          </Typography>
-          <OfflineIndicator online={online} />
-          <Tooltip title={t('planner.title')}>
-            <IconButton
-              color="inherit"
-              aria-label={t('planner.openAria')}
-              onClick={() => router.push('/planner')}
-            >
-              <EventNoteIcon />
-            </IconButton>
-          </Tooltip>
-          <Tooltip title={t('grocery.openAria')}>
-            <IconButton
-              color="inherit"
-              aria-label={t('grocery.openAria')}
-              onClick={() => router.push('/grocery')}
-            >
-              <ShoppingCartIcon />
-            </IconButton>
-          </Tooltip>
-          <LanguageToggle />
-          <ThemeToggle />
-          <UserMenu />
-        </Toolbar>
-      </AppBar>
+      <AppHeader title={t('planned.title')} status={<OfflineIndicator online={online} />} />
 
-      <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
+      <Container maxWidth="lg" sx={{ mt: { xs: 2, sm: 3 }, mb: 4 }}>
         {usingOfflineCopy ? (
           <Alert severity="info" sx={{ mb: 2 }}>
             {t('offline.cachedRecipes')}
@@ -192,8 +148,8 @@ export default function PlannedPage() {
             <CircularProgress />
           </Box>
         ) : recipes.length === 0 ? (
-          <Paper elevation={2} sx={{ p: 4, textAlign: 'center' }}>
-            <Typography variant="h6" color="text.secondary" gutterBottom>
+          <Paper sx={{ p: { xs: 3, sm: 5 }, textAlign: 'center' }}>
+            <Typography variant="h5" gutterBottom>
               {t('planned.empty.title')}
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
@@ -204,34 +160,29 @@ export default function PlannedPage() {
             </Button>
           </Paper>
         ) : (
-          <Paper elevation={2} sx={{ overflow: 'hidden' }}>
-            <RecipeRows
-              recipes={recipes}
-              onOpen={(recipe) => router.push(`/recipes/${encodeURIComponent(recipe.id)}`)}
-              actionsSpacing={14}
-              renderActions={(recipe) => (
-                <>
-                  <IconButton
-                    aria-label={t('grocery.addAria', { title: recipe.title })}
-                    onClick={() => setGroceryTarget(recipe)}
-                    disabled={!groceryCandidates(recipe).length}
-                    color="secondary"
-                  >
-                    <ShoppingCartIcon />
-                  </IconButton>
-                  <IconButton
-                    edge="end"
-                    aria-label={t('planned.removeAria', { title: recipe.title })}
-                    onClick={() => handleRemove(recipe.id)}
-                    disabled={removingId !== null || !online}
-                    color="error"
-                  >
-                    <BookmarkRemoveIcon />
-                  </IconButton>
-                </>
-              )}
-            />
-          </Paper>
+          <RecipeCards
+            recipes={recipes}
+            onOpen={(recipe) => router.push(`/recipes/${encodeURIComponent(recipe.id)}`)}
+            renderActions={(recipe) => (
+              <>
+                <IconButton
+                  aria-label={t('grocery.addAria', { title: recipe.title })}
+                  onClick={() => setGroceryTarget(recipe)}
+                  disabled={!groceryCandidates(recipe).length}
+                >
+                  <ShoppingCartIcon />
+                </IconButton>
+                <IconButton
+                  aria-label={t('planned.removeAria', { title: recipe.title })}
+                  onClick={() => handleRemove(recipe.id)}
+                  disabled={removingId !== null || !online}
+                  color="error"
+                >
+                  <BookmarkRemoveIcon />
+                </IconButton>
+              </>
+            )}
+          />
         )}
       </Container>
 

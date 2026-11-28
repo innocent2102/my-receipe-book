@@ -1,6 +1,7 @@
 'use client';
 
 import { Box } from '@mui/material';
+import { alpha } from '@mui/material/styles';
 import RestaurantIcon from '@mui/icons-material/Restaurant';
 import { isDisplayableImageUrl } from '../lib/recipeImage';
 
@@ -27,8 +28,8 @@ export function RecipeThumbnail({ imageUrl, alt, size = 56, rounded = 1 }: Recip
       <Box
         sx={{
           ...sx,
-          bgcolor: 'action.hover',
-          color: 'text.disabled',
+          bgcolor: (theme) => alpha(theme.palette.primary.main, 0.1),
+          color: 'primary.main',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',

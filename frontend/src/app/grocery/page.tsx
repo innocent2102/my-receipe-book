@@ -4,32 +4,25 @@ import {
   Container,
   Typography,
   Box,
-  AppBar,
-  Toolbar,
+  ButtonBase,
   IconButton,
   Button,
   Paper,
-  List,
-  ListItem,
-  ListItemButton,
-  ListItemIcon,
-  ListItemText,
-  Checkbox,
   TextField,
   Autocomplete,
   CircularProgress,
   Alert,
   Stack,
 } from '@mui/material';
-import ArrowBackIcon from '@mui/icons-material/ArrowBack';
-import DeleteIcon from '@mui/icons-material/Delete';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import AddIcon from '@mui/icons-material/Add';
 import DoneAllIcon from '@mui/icons-material/DoneAll';
 import CheckBoxOutlineBlankIcon from '@mui/icons-material/CheckBoxOutlineBlank';
 import DeleteSweepIcon from '@mui/icons-material/DeleteSweep';
-import { ThemeToggle } from '../../components/ThemeToggle';
-import { LanguageToggle } from '../../components/LanguageToggle';
-import { UserMenu } from '../../components/UserMenu';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked';
+import ShoppingBasketIcon from '@mui/icons-material/ShoppingBasketOutlined';
+import { AppHeader } from '../../components/AppHeader';
 import { OfflineIndicator } from '../../components/OfflineIndicator';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -213,35 +206,24 @@ export default function GroceryPage() {
 
   return (
     <>
-      <AppBar position="static">
-        <Toolbar>
-          <IconButton
-            edge="start"
-            color="inherit"
-            onClick={() => router.push('/recipes')}
-            sx={{ mr: 2 }}
-          >
-            <ArrowBackIcon />
-          </IconButton>
-          <Typography variant="h6" component="div" sx={{ flexGrow: 1 }}>
-            {t('grocery.title')}
-          </Typography>
-          <OfflineIndicator online={online} pending={queue.length} />
-          <LanguageToggle />
-          <ThemeToggle />
-          <UserMenu />
-        </Toolbar>
-      </AppBar>
+      <AppHeader
+        title={t('grocery.title')}
+        status={<OfflineIndicator online={online} pending={queue.length} />}
+      />
 
-      <Container maxWidth="sm" sx={{ mt: 4, mb: 4 }}>
+      <Container maxWidth="sm" sx={{ mt: { xs: 2, sm: 3 }, mb: 4 }}>
         {error && (
           <Alert severity="error" sx={{ mb: 3 }} onClose={() => setError(null)}>
             {error}
           </Alert>
         )}
 
-        <Paper elevation={2} sx={{ p: { xs: 2, sm: 3 }, mb: 3 }}>
-          <Box component="form" onSubmit={handleAdd} sx={{ display: 'flex', gap: 1 }}>
+        <Paper sx={{ p: { xs: 1.5, sm: 2 }, mb: 3 }}>
+          <Box
+            component="form"
+            onSubmit={handleAdd}
+            sx={{ display: 'flex', gap: 1, flexWrap: { xs: 'wrap', sm: 'nowrap' } }}
+          >
             <Autocomplete
               freeSolo
               autoHighlight
@@ -250,7 +232,7 @@ export default function GroceryPage() {
               options={ingredientOptions}
               inputValue={newName}
               value={newName}
-              sx={{ flex: 2 }}
+              sx={{ flex: { xs: '1 1 100%', sm: 2 } }}
               onInputChange={(_event, value) => setNewName(value)}
               onChange={(_event, value) => setNewName(typeof value === 'string' ? value : '')}
               renderInput={(params) => (
@@ -263,7 +245,7 @@ export default function GroceryPage() {
               label={t('add.amount')}
               value={newAmount}
               onChange={(e) => setNewAmount(e.target.value ? Number(e.target.value) : '')}
-              sx={{ width: 90 }}
+              sx={{ flex: { xs: 1, sm: '0 0 90px' } }}
               inputProps={{ step: 0.1 }}
             />
             <TextField
@@ -271,16 +253,24 @@ export default function GroceryPage() {
               label={t('add.unit')}
               value={newUnit}
               onChange={(e) => setNewUnit(e.target.value)}
-              sx={{ width: 90 }}
+              sx={{ flex: { xs: 1, sm: '0 0 90px' } }}
             />
-            <Button
+            <IconButton
               type="submit"
-              variant="contained"
-              startIcon={<AddIcon />}
+              aria-label={t('common.add')}
               disabled={!newName.trim()}
+              sx={{
+                width: 40,
+                height: 40,
+                borderRadius: 2,
+                bgcolor: 'primary.main',
+                color: 'primary.contrastText',
+                '&:hover': { bgcolor: 'primary.dark' },
+                '&.Mui-disabled': { bgcolor: 'action.disabledBackground' },
+              }}
             >
-              {t('common.add')}
-            </Button>
+              <AddIcon />
+            </IconButton>
           </Box>
         </Paper>
 
@@ -289,20 +279,26 @@ export default function GroceryPage() {
             <CircularProgress />
           </Box>
         ) : items.length === 0 ? (
-          <Paper elevation={2} sx={{ p: 4, textAlign: 'center' }}>
+          <Paper sx={{ p: 4, textAlign: 'center' }}>
+            <ShoppingBasketIcon sx={{ fontSize: 48, color: 'primary.main', mb: 1 }} />
             <Typography variant="body1" color="text.secondary">
               {t('grocery.empty')}
             </Typography>
           </Paper>
         ) : (
-          <Paper elevation={2} sx={{ overflow: 'hidden' }}>
+          <>
             <Stack
               direction="row"
-              sx={{ px: 2, py: 1.5, alignItems: 'center', justifyContent: 'space-between' }}
+              sx={{ mb: 1.5, alignItems: 'center', justifyContent: 'space-between', gap: 1 }}
             >
-              <Typography variant="body2" color="text.secondary">
-                {tPlural('grocery.count', items.length, { count: items.length })}
-              </Typography>
+              <Box>
+                <Typography variant="subtitle2">
+                  {tPlural('grocery.count', items.length, { count: items.length })}
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  {t('grocery.tapHint')}
+                </Typography>
+              </Box>
               <Stack direction="row" spacing={0.5}>
                 <Button
                   size="small"
@@ -323,45 +319,92 @@ export default function GroceryPage() {
               </Stack>
             </Stack>
 
-            <List disablePadding>
-              {items.map((item) => (
-                <ListItem
-                  key={item.id}
-                  disablePadding
-                  divider
-                  secondaryAction={
-                    <IconButton
-                      edge="end"
-                      color="error"
-                      aria-label={t('grocery.removeAria', { name: item.name })}
-                      onClick={() => handleRemove(item)}
-                    >
-                      <DeleteIcon />
-                    </IconButton>
-                  }
-                >
-                  <ListItemButton onClick={() => handleToggle(item)} dense>
-                    <ListItemIcon sx={{ minWidth: 42 }}>
-                      <Checkbox edge="start" checked={item.checked} tabIndex={-1} disableRipple />
-                    </ListItemIcon>
-                    <ListItemText
-                      primary={item.name}
-                      secondary={
-                        [item.amount || '', item.unit]
-                          .map((part) => String(part).trim())
-                          .filter((part) => part !== '')
-                          .join(' ') || null
-                      }
-                      sx={{
-                        textDecoration: item.checked ? 'line-through' : 'none',
-                        opacity: item.checked ? 0.6 : 1,
-                      }}
-                    />
-                  </ListItemButton>
-                </ListItem>
+            {[
+              { key: 'toBuy', label: t('grocery.toBuy'), list: items.filter((i) => !i.checked) },
+              { key: 'bought', label: t('grocery.bought'), list: items.filter((i) => i.checked) },
+            ]
+              .filter((section) => section.list.length > 0)
+              .map((section) => (
+                <Box key={section.key} sx={{ mb: 3 }}>
+                  <Typography
+                    variant="overline"
+                    color="text.secondary"
+                    sx={{ display: 'block', mb: 1, fontWeight: 700, letterSpacing: 1.2 }}
+                  >
+                    {section.label} · {section.list.length}
+                  </Typography>
+                  <Stack spacing={1}>
+                    {section.list.map((item) => {
+                      const amount = [item.amount || '', item.unit]
+                        .map((part) => String(part).trim())
+                        .filter((part) => part !== '')
+                        .join(' ');
+                      return (
+                        <Paper
+                          key={item.id}
+                          sx={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            borderRadius: 3,
+                            overflow: 'hidden',
+                            opacity: item.checked ? 0.6 : 1,
+                            transition: 'opacity 0.2s',
+                          }}
+                        >
+                          <ButtonBase
+                            onClick={() => handleToggle(item)}
+                            role="checkbox"
+                            aria-checked={item.checked}
+                            sx={{
+                              flex: 1,
+                              minWidth: 0,
+                              justifyContent: 'flex-start',
+                              textAlign: 'left',
+                              gap: 1.5,
+                              py: 1.25,
+                              pl: 1.5,
+                              pr: 1,
+                            }}
+                          >
+                            {item.checked ? (
+                              <CheckCircleIcon color="secondary" />
+                            ) : (
+                              <RadioButtonUncheckedIcon sx={{ color: 'text.disabled' }} />
+                            )}
+                            <Typography
+                              sx={{
+                                flex: 1,
+                                minWidth: 0,
+                                fontWeight: 500,
+                                textDecoration: item.checked ? 'line-through' : 'none',
+                                overflowWrap: 'anywhere',
+                              }}
+                            >
+                              {item.name}
+                            </Typography>
+                            {amount ? (
+                              <Typography
+                                variant="body2"
+                                sx={{ color: 'warning.main', fontWeight: 600, whiteSpace: 'nowrap' }}
+                              >
+                                {amount}
+                              </Typography>
+                            ) : null}
+                          </ButtonBase>
+                          <IconButton
+                            aria-label={t('grocery.removeAria', { name: item.name })}
+                            onClick={() => handleRemove(item)}
+                            sx={{ mr: 0.5, color: 'text.secondary', '&:hover': { color: 'error.main' } }}
+                          >
+                            <DeleteOutlineIcon />
+                          </IconButton>
+                        </Paper>
+                      );
+                    })}
+                  </Stack>
+                </Box>
               ))}
-            </List>
-          </Paper>
+          </>
         )}
       </Container>
     </>

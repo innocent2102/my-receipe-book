@@ -21,18 +21,26 @@ implementation so the list is easy to keep up to date.
 - **Trusted proxy boundary** — the browser never calls the Express API directly. Next.js route
   handlers forward requests with the session user id and an optional shared secret
   (`RECIPES_PROXY_SECRET`) that the backend verifies (`backend/src/recipeAuth.ts`).
-- **User menu** with avatar and sign-out (`frontend/src/components/UserMenu.tsx`).
+- **User menu** with avatar, Settings, Features and sign-out (`frontend/src/components/UserMenu.tsx`).
 
 ## Recipes
 
-- **Recipe list** with title, description, ingredient summary and chips for prep time, cook
-  time, servings and tags (`frontend/src/app/recipes/page.tsx`).
+- **Recipe cards** in a responsive 1/2/3-column grid: recipes with a photo get a hero image with
+  tag, time and servings chips laid over it; recipes without one get a compact thumbnail row.
+  Every card shows an ingredient summary and round action buttons
+  (`frontend/src/components/RecipeCards.tsx`, `frontend/src/app/recipes/page.tsx`).
+- **"New recipe" floating button** and an overflow (⋮) menu for link import, file import and
+  export; an "inspiration" banner invites you to import a recipe from a website.
 - **Search** across title, description, ingredient names and tags. Multiple words narrow the
   results (all terms must match), with a live result count, a clear button and a dedicated
   "no matching recipes" state.
-- **Recipe detail view** with ingredients, numbered instructions, time/servings chips and tags
-  (`frontend/src/app/recipes/[id]/page.tsx`). Sections with no content are hidden rather than
-  showing an empty placeholder.
+- **Recipe detail view** with a hero photo, stat tiles (prep, cook, total time, servings), large
+  "Add to shopping list" and "Plan meal" buttons, and share / edit / export in the header
+  (`frontend/src/app/recipes/[id]/page.tsx`, `frontend/src/components/RecipeView.tsx`). Sections
+  with no content are hidden rather than showing an empty placeholder.
+- **Cooking checklists** — tap ingredients to tick them off as they are ready and mark numbered
+  steps as done. This is a cooking aid only, kept in the page state and reset when you open
+  another recipe; it also works on shared links.
 - **Add a recipe** — title, description, prep/cook time, servings, ingredients, step-by-step
   instructions, tags and an optional video link (`frontend/src/app/recipes/add/page.tsx`).
 - **Edit a recipe** — the same form pre-filled with the current values
@@ -70,8 +78,9 @@ implementation so the list is easy to keep up to date.
 - **Uploads are stored in the database** (table `recipe_images`, max 4 MB, JPG/PNG/WebP/GIF) and
   served from `/api/images/<id>`; the unguessable id is what protects the file, so shared
   recipes keep their photo without a sign-in (`backend/src/routes/images.ts`).
-- **Thumbnails with a neutral placeholder** in the recipe list, the planned list, the import
-  preview and the recipe page (`frontend/src/components/RecipeThumbnail.tsx`).
+- **Thumbnails with a tinted placeholder** in the planner, the import preview and recipe cards
+  without a photo (`frontend/src/components/RecipeThumbnail.tsx`); cards with a photo show it as
+  a hero image.
 - **Imported recipes pick up the site's photo** from JSON-LD, microdata or the page's
   `og:image`, so a link import arrives with a picture already attached.
 - **Replaced and deleted photos are cleaned up** once no recipe points at them any more.
@@ -83,6 +92,8 @@ implementation so the list is easy to keep up to date.
 - **Add ingredients straight from a recipe** through a picker dialog where you select only the
   items you still need (`frontend/src/components/AddToGroceryDialog.tsx`).
 - **Add items manually**, with ingredient autocomplete.
+- **Item cards** split into "To buy" and "Bought" sections; tapping a card ticks it off, with the
+  amount highlighted and bought items struck through.
 - **Automatic merging** — the same ingredient in the same unit becomes one line with summed
   amounts, and re-adding something already ticked off puts it back on the list.
 - **Tick items off**, mark/unmark everything at once, remove a single item, or clear all
@@ -93,8 +104,8 @@ implementation so the list is easy to keep up to date.
 
 - **Mark a recipe as planned** from the list or detail view, and unplan it again
   (`backend/src/routes/planned.ts`, `frontend/src/app/planned/page.tsx`).
-- **Planned page** showing everything you intend to cook soon, newest first, in the same layout
-  as the recipe list, with its own empty state.
+- **Planned page** showing everything you intend to cook soon, newest first, as the same recipe
+  cards as the recipe list, with its own empty state.
 
 ## Meal planner
 
@@ -103,7 +114,8 @@ implementation so the list is easy to keep up to date.
 - **Add a recipe to a day** from the planner itself (pick any recipe) or straight from a recipe
   row in the list, with an optional time (`frontend/src/components/PlanRecipeDialog.tsx`).
 - **Move or remove** an entry; the same recipe can appear on as many days as you like.
-- **Week navigation** — previous / next week and a "this week" shortcut, with today highlighted.
+- **Week navigation** — previous / next week in a week card with a "this week" shortcut, a
+  strip of day chips that jumps to a day (dots mark days with meals), and today highlighted.
 - **Offline copy** — the last loaded week stays readable without a connection.
 - **Add to Google Calendar** — every planned meal has a calendar button that opens Google Calendar
   with a pre-filled event (title, date, 19:00 start by default, one hour long, a link back to the
@@ -134,7 +146,20 @@ implementation so the list is easy to keep up to date.
 - **Import from a website link** — paste a recipe URL and the backend converts the page into a
   draft you review before saving (`backend/src/recipeImport/`,
   `frontend/src/components/ImportFromUrlDialog.tsx`). Three deterministic tiers are tried in
-  order: schema.org JSON-LD, schema.org microdata, then the page's own recipe markup.
+  order: schema.org JSON-LD, schema.org microdata or RDFa, then the page's own recipe markup
+  (`backend/src/recipeImport/extract.ts`, `backend/src/recipeImport/microdata.ts`).
+- **schema.org Recipe mapping** — `name`/`headline`, `description`, `recipeIngredient` (and the
+  legacy `ingredients`), `recipeInstructions` (text, `HowToStep`, `HowToSection` — the section
+  name is kept as a prefix on its first step), `prepTime`/`cookTime`/`totalTime` (ISO 8601
+  durations including weeks, days and decimals such as `PT1.5H`), `recipeYield`,
+  `recipeCategory`/`recipeCuisine`/`keywords` as tags (plain text or `DefinedTerm`-style
+  objects), `image`/`thumbnailUrl` (URL or `ImageObject`) and YouTube `video` links
+  (`VideoObject`), in both JSON-LD and microdata/RDFa. `@type` is matched whether it is
+  bare, prefixed or a full URL, and recipes are found inside `@graph`, `mainEntity` and
+  `ItemList`/`ListItem.item`. Fields without a place in the recipe model (author, nutrition,
+  diet, rating, tools, cost) are ignored.
+- **Lenient JSON-LD parsing** — raw line breaks inside strings and trailing commas are repaired
+  before giving up on a block.
 - **Quantity parsing** for English and Polish ingredient lines, including fractions, ranges and
   quantities written after the ingredient name (`backend/src/recipeImport/ingredientParser.ts`).
 - **Safe fetching** — http(s) only, private and loopback addresses rejected (also after each
@@ -162,12 +187,20 @@ implementation so the list is easy to keep up to date.
   language is auto-detected from the browser and remembered in `localStorage`
   (`frontend/src/i18n/`).
 - **Light and dark theme** built on `next-themes` — follows the system preference by default and
-  remembers your manual choice (`frontend/src/components/ThemeToggle.tsx`,
-  `frontend/src/theme/theme.ts`).
+  remembers your manual choice. The design follows the Google Stitch "Cookbook" project: a warm
+  "Culinary Nocturne" dark palette and a "Daylight Gourmet" light palette with paprika, herb and
+  amber accents, Plus Jakarta Sans headlines and Inter body text
+  (`frontend/src/theme/tokens.ts`, `frontend/src/theme/theme.ts`, `frontend/src/app/layout.tsx`).
+- **App navigation** — a sticky, frosted header with tabs for Recipes, Planned, Planner,
+  Shopping list and Settings on desktop, and a bottom tab bar on phones
+  (`frontend/src/components/AppHeader.tsx`).
+- **Settings page** at `/settings` — choose light, dark or system theme, switch the language,
+  see your account and sign out, and open the Features page (`frontend/src/app/settings/page.tsx`).
+  The login and share pages keep compact language and theme toggles in their header.
 - **Material UI** components with responsive layouts, loading spinners, inline error alerts and
   accessible labels on icon buttons.
 - **In-app Features page** at `/features` describing everything the app can do, in both
-  languages, reachable from the user menu and from the login screen
+  languages, reachable from the user menu, the Settings page and the login screen
   (`frontend/src/app/features/`).
 
 ## API

@@ -2,42 +2,36 @@
 
 import {
   Alert,
-  AppBar,
   Box,
   Button,
+  ButtonBase,
   Card,
   CardContent,
+  Chip,
   CircularProgress,
   Container,
   Grid,
   IconButton,
-  List,
-  ListItem,
-  ListItemButton,
-  ListItemText,
+  Paper,
   Snackbar,
   Stack,
-  Toolbar,
   Tooltip,
   Typography,
+  alpha,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
-import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
-import DeleteIcon from '@mui/icons-material/Delete';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import EventAvailableIcon from '@mui/icons-material/EventAvailable';
-import ShoppingCartIcon from '@mui/icons-material/ShoppingCart';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { PlanRecipeDialog } from '../../components/PlanRecipeDialog';
 import { RecipeThumbnail } from '../../components/RecipeThumbnail';
-import type { RecipeSummary } from '../../components/RecipeRows';
+import type { RecipeSummary } from '../../components/RecipeCards';
 import { OfflineIndicator } from '../../components/OfflineIndicator';
-import { ThemeToggle } from '../../components/ThemeToggle';
-import { LanguageToggle } from '../../components/LanguageToggle';
-import { UserMenu } from '../../components/UserMenu';
+import { AppHeader } from '../../components/AppHeader';
 import { useTranslation } from '../../i18n/LanguageProvider';
 import { useOnline } from '../../lib/useOnline';
 import { readOffline, writeOffline } from '../../lib/offlineStore';
@@ -81,6 +75,11 @@ export default function PlannerPage() {
     () => new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long' }),
     [locale]
   );
+  const weekdayShort = useMemo(
+    () => new Intl.DateTimeFormat(locale, { weekday: 'short' }),
+    [locale]
+  );
+  const currentWeekStart = isoDate(startOfWeek(new Date()));
 
   useEffect(() => {
     if (status === 'unauthenticated' && online) {
@@ -209,68 +208,109 @@ export default function PlannerPage() {
 
   return (
     <>
-      <AppBar position="static">
-        <Toolbar>
-          <IconButton
-            edge="start"
-            color="inherit"
-            aria-label={t('planner.backAria')}
-            onClick={() => router.push('/recipes')}
-            sx={{ mr: 1 }}
-          >
-            <ArrowBackIcon />
-          </IconButton>
-          <Typography variant="h6" component="div" sx={{ flexGrow: 1 }}>
-            {t('planner.title')}
-          </Typography>
-          <OfflineIndicator online={online} />
-          <Tooltip title={t('grocery.openAria')}>
-            <IconButton
-              color="inherit"
-              aria-label={t('grocery.openAria')}
-              onClick={() => router.push('/grocery')}
-            >
-              <ShoppingCartIcon />
-            </IconButton>
-          </Tooltip>
-          <LanguageToggle />
-          <ThemeToggle />
-          <UserMenu />
-        </Toolbar>
-      </AppBar>
+      <AppHeader title={t('planner.title')} status={<OfflineIndicator online={online} />} />
 
-      <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
-        <Box
+      <Container maxWidth="lg" sx={{ mt: { xs: 2, sm: 3 }, mb: 4 }}>
+        <Paper
           sx={{
+            p: { xs: 1, sm: 1.5 },
+            mb: 2,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: 2,
-            mb: 2,
-            flexWrap: 'wrap',
+            gap: 1,
           }}
         >
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <IconButton
-              aria-label={t('planner.previousWeek')}
-              onClick={() => setWeekStart(isoDate(addDays(weekStart, -7)))}
-            >
-              <ChevronLeftIcon />
-            </IconButton>
-            <Typography variant="subtitle1" sx={{ minWidth: 200, textAlign: 'center' }}>
+          <IconButton
+            aria-label={t('planner.previousWeek')}
+            onClick={() => setWeekStart(isoDate(addDays(weekStart, -7)))}
+          >
+            <ChevronLeftIcon />
+          </IconButton>
+          <Box sx={{ textAlign: 'center', minWidth: 0 }}>
+            <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
               {rangeLabel.format(new Date(`${weekStart}T00:00:00`))} –{' '}
               {rangeLabel.format(new Date(`${weekEnd}T00:00:00`))}
             </Typography>
-            <IconButton
-              aria-label={t('planner.nextWeek')}
-              onClick={() => setWeekStart(isoDate(addDays(weekStart, 7)))}
-            >
-              <ChevronRightIcon />
-            </IconButton>
+            {weekStart !== currentWeekStart ? (
+              <Chip
+                size="small"
+                color="primary"
+                label={t('planner.thisWeek')}
+                onClick={() => setWeekStart(currentWeekStart)}
+                sx={{ mt: 0.5 }}
+              />
+            ) : (
+              <Chip size="small" label={t('planner.thisWeek')} sx={{ mt: 0.5 }} />
+            )}
           </Box>
-          <Button onClick={() => setWeekStart(isoDate(startOfWeek(new Date())))}>
-            {t('planner.thisWeek')}
-          </Button>
+          <IconButton
+            aria-label={t('planner.nextWeek')}
+            onClick={() => setWeekStart(isoDate(addDays(weekStart, 7)))}
+          >
+            <ChevronRightIcon />
+          </IconButton>
+        </Paper>
+
+        <Box
+          sx={{
+            display: 'flex',
+            gap: 1,
+            overflowX: 'auto',
+            pb: 1,
+            mb: 2,
+            scrollbarWidth: 'none',
+            '&::-webkit-scrollbar': { display: 'none' },
+          }}
+        >
+          {days.map((day) => {
+            const isToday = day === today;
+            const hasMeals = entries.some((entry) => entry.date === day);
+            const date = new Date(`${day}T00:00:00`);
+            return (
+              <ButtonBase
+                key={day}
+                onClick={() =>
+                  document
+                    .getElementById(`day-${day}`)
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                }
+                sx={{
+                  flex: '1 0 56px',
+                  flexDirection: 'column',
+                  gap: 0.25,
+                  py: 1,
+                  borderRadius: 3,
+                  border: 1,
+                  borderColor: isToday ? 'primary.main' : 'divider',
+                  bgcolor: isToday ? 'primary.main' : 'background.paper',
+                  color: isToday ? 'primary.contrastText' : 'text.primary',
+                }}
+              >
+                <Typography
+                  variant="caption"
+                  sx={{ textTransform: 'uppercase', fontWeight: 600, opacity: 0.8 }}
+                >
+                  {weekdayShort.format(date)}
+                </Typography>
+                <Typography variant="h6" sx={{ lineHeight: 1.1, fontWeight: 700 }}>
+                  {date.getDate()}
+                </Typography>
+                <Box
+                  sx={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: '50%',
+                    bgcolor: hasMeals
+                      ? isToday
+                        ? 'primary.contrastText'
+                        : 'secondary.main'
+                      : 'transparent',
+                  }}
+                />
+              </ButtonBase>
+            );
+          })}
         </Box>
 
         {usingOfflineCopy ? (
@@ -293,93 +333,119 @@ export default function PlannerPage() {
           <Grid container spacing={2}>
             {days.map((day) => {
               const dayEntries = entries.filter((entry) => entry.date === day);
+              const isToday = day === today;
 
               return (
-                <Grid item xs={12} sm={6} md={4} lg={3} key={day}>
+                <Grid item xs={12} sm={6} md={4} lg={3} key={day} id={`day-${day}`}>
                   <Card
-                    variant="outlined"
                     sx={{
                       height: '100%',
-                      borderColor: day === today ? 'primary.main' : undefined,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      borderColor: isToday ? 'primary.main' : undefined,
+                      bgcolor: isToday
+                        ? (theme) => alpha(theme.palette.primary.main, 0.06)
+                        : undefined,
                     }}
                   >
-                    <CardContent sx={{ pb: 1 }}>
-                      <Typography
-                        variant="subtitle2"
-                        color={day === today ? 'primary' : 'text.secondary'}
-                        sx={{ textTransform: 'capitalize' }}
-                      >
-                        {dayLabel.format(new Date(`${day}T00:00:00`))}
-                      </Typography>
+                    <CardContent sx={{ pb: 1, flex: 1, display: 'flex', flexDirection: 'column' }}>
+                      <Stack direction="row" sx={{ alignItems: 'center', gap: 1, mb: 1 }}>
+                        <Typography
+                          variant="subtitle1"
+                          color={isToday ? 'primary' : 'text.primary'}
+                          sx={{ textTransform: 'capitalize', fontWeight: 700, flex: 1 }}
+                        >
+                          {dayLabel.format(new Date(`${day}T00:00:00`))}
+                        </Typography>
+                        {isToday ? (
+                          <Chip size="small" color="primary" label={t('planner.today')} />
+                        ) : null}
+                      </Stack>
 
                       {dayEntries.length === 0 ? (
-                        <Typography variant="body2" color="text.disabled" sx={{ py: 2 }}>
+                        <Typography variant="body2" color="text.disabled" sx={{ py: 2, flex: 1 }}>
                           {t('planner.dayEmpty')}
                         </Typography>
                       ) : (
-                        <List dense disablePadding>
+                        <Stack spacing={1} sx={{ flex: 1 }}>
                           {dayEntries.map((entry) => (
-                            <ListItem
+                            <Box
                               key={entry.id}
-                              disableGutters
-                              secondaryAction={
-                                <Stack direction="row" spacing={0}>
-                                  <Tooltip title={t('planner.calendarAction')}>
-                                    <IconButton
-                                      size="small"
-                                      aria-label={t('planner.calendarAria', {
-                                        title: entry.recipe.title,
-                                      })}
-                                      onClick={() => openInGoogleCalendar(entry)}
-                                      disabled={!online}
-                                    >
-                                      <EventAvailableIcon fontSize="small" />
-                                    </IconButton>
-                                  </Tooltip>
-                                  <IconButton
-                                    edge="end"
-                                    size="small"
-                                    aria-label={t('planner.removeAria', {
-                                      title: entry.recipe.title,
-                                    })}
-                                    onClick={() => handleRemove(entry)}
-                                    disabled={removingId !== null || !online}
-                                    color="error"
-                                  >
-                                    <DeleteIcon fontSize="small" />
-                                  </IconButton>
-                                </Stack>
-                              }
+                              sx={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 1,
+                                p: 1,
+                                borderRadius: 2,
+                                bgcolor: 'background.elevated',
+                              }}
                             >
-                              <ListItemButton
-                                disableGutters
+                              <ButtonBase
                                 onClick={() =>
                                   router.push(`/recipes/${encodeURIComponent(entry.recipe.id)}`)
                                 }
-                                sx={{ gap: 1, pr: 9 }}
+                                sx={{
+                                  flex: 1,
+                                  minWidth: 0,
+                                  gap: 1,
+                                  justifyContent: 'flex-start',
+                                  textAlign: 'left',
+                                  borderRadius: 1.5,
+                                }}
                               >
                                 <RecipeThumbnail
                                   imageUrl={entry.recipe.imageUrl}
                                   alt={entry.recipe.title}
-                                  size={40}
+                                  size={44}
                                 />
-                                <ListItemText
-                                  primary={entry.recipe.title}
-                                  secondary={entry.time}
-                                  primaryTypographyProps={{ variant: 'body2' }}
-                                />
-                              </ListItemButton>
-                            </ListItem>
+                                <Box sx={{ minWidth: 0 }}>
+                                  <Typography variant="body2" sx={{ fontWeight: 600 }} noWrap>
+                                    {entry.recipe.title}
+                                  </Typography>
+                                  {entry.time ? (
+                                    <Typography variant="caption" sx={{ color: 'warning.main' }}>
+                                      {entry.time}
+                                    </Typography>
+                                  ) : null}
+                                </Box>
+                              </ButtonBase>
+                              <Tooltip title={t('planner.calendarAction')}>
+                                <span>
+                                  <IconButton
+                                    size="small"
+                                    aria-label={t('planner.calendarAria', {
+                                      title: entry.recipe.title,
+                                    })}
+                                    onClick={() => openInGoogleCalendar(entry)}
+                                    disabled={!online}
+                                  >
+                                    <EventAvailableIcon fontSize="small" />
+                                  </IconButton>
+                                </span>
+                              </Tooltip>
+                              <IconButton
+                                size="small"
+                                aria-label={t('planner.removeAria', {
+                                  title: entry.recipe.title,
+                                })}
+                                onClick={() => handleRemove(entry)}
+                                disabled={removingId !== null || !online}
+                                sx={{ color: 'text.secondary', '&:hover': { color: 'error.main' } }}
+                              >
+                                <DeleteOutlineIcon fontSize="small" />
+                              </IconButton>
+                            </Box>
                           ))}
-                        </List>
+                        </Stack>
                       )}
 
                       <Button
                         size="small"
+                        variant="outlined"
                         startIcon={<AddIcon />}
                         onClick={() => setDialogDate(day)}
                         disabled={!online}
-                        sx={{ mt: 1 }}
+                        sx={{ mt: 1.5, borderStyle: 'dashed', alignSelf: 'stretch' }}
                       >
                         {t('planner.addMeal')}
                       </Button>

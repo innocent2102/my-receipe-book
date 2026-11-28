@@ -1,7 +1,7 @@
 import { ImportError } from './fetchPage.js';
 import { extractRecipeFromMarkup } from './htmlHeuristics.js';
 import { parseIngredientLines } from './ingredientParser.js';
-import { extractJsonLdBlocks, extractRecipeMicrodata } from './microdata.js';
+import { extractJsonLdBlocks, extractRecipeMicrodata, localName } from './microdata.js';
 
 /** The draft handed back to the user for review; mirrors RecipeInput. */
 export type RecipeDraft = {
@@ -54,14 +54,14 @@ function asArray(value: unknown): unknown[] {
   return value === undefined || value === null ? [] : [value];
 }
 
-/** Schema.org `@type` may be a string or an array. */
+/** Schema.org `@type` may be a string or an array, bare (`Recipe`), prefixed or a full URL. */
 function hasType(node: Record<string, unknown>, type: string): boolean {
   return asArray(node['@type']).some(
-    (t) => typeof t === 'string' && t.toLowerCase() === type.toLowerCase()
+    (t) => typeof t === 'string' && localName(t).toLowerCase() === type.toLowerCase()
   );
 }
 
-/** Walks JSON-LD (including `@graph` and nested arrays) for the first Recipe node. */
+/** Walks JSON-LD (including `@graph`, list items and nested arrays) for the first Recipe node. */
 function findRecipeNode(value: unknown, depth = 0): Record<string, unknown> | null {
   if (depth > 6 || value === null || typeof value !== 'object') return null;
 
@@ -76,7 +76,7 @@ function findRecipeNode(value: unknown, depth = 0): Record<string, unknown> | nu
   const node = value as Record<string, unknown>;
   if (hasType(node, 'Recipe')) return node;
 
-  for (const key of ['@graph', 'mainEntity', 'mainEntityOfPage', 'itemListElement']) {
+  for (const key of ['@graph', 'mainEntity', 'mainEntityOfPage', 'itemListElement', 'item']) {
     const found = findRecipeNode(node[key], depth + 1);
     if (found) return found;
   }
@@ -84,19 +84,25 @@ function findRecipeNode(value: unknown, depth = 0): Record<string, unknown> | nu
   return null;
 }
 
-/** "PT1H30M" -> 90 minutes. Also tolerates plain numbers. */
+/** "PT1H30M" / "PT1.5H" / "P1DT2H" -> minutes. Also tolerates plain numbers. */
 function isoDurationToMinutes(value: unknown): number | undefined {
   if (typeof value === 'number' && Number.isFinite(value)) return Math.round(value);
   if (typeof value !== 'string') return undefined;
 
-  const match = value.trim().match(/^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:\d+S)?)?$/i);
+  const text = value.trim().replace(/,/g, '.');
+  const n = '(\\d+(?:\\.\\d+)?)';
+  const match = text.match(
+    new RegExp(`^P(?:${n}W)?(?:${n}D)?(?:T(?:${n}H)?(?:${n}M)?(?:${n}S)?)?$`, 'i')
+  );
   if (!match) {
-    const plain = Number(value.trim());
+    const plain = Number(text);
     return Number.isFinite(plain) && plain > 0 ? Math.round(plain) : undefined;
   }
 
-  const minutes =
-    Number(match[1] ?? 0) * 24 * 60 + Number(match[2] ?? 0) * 60 + Number(match[3] ?? 0);
+  const [weeks, days, hours, mins, secs] = match.slice(1).map((part) => Number(part ?? 0));
+  const minutes = Math.round(
+    weeks * 7 * 24 * 60 + days * 24 * 60 + hours * 60 + mins + secs / 60
+  );
   return minutes > 0 ? minutes : undefined;
 }
 
@@ -112,7 +118,10 @@ function parseServings(value: unknown): number | undefined {
   return undefined;
 }
 
-/** Flattens HowToStep / HowToSection / plain strings into a list of steps. */
+/**
+ * Flattens HowToStep / HowToSection / plain strings into a list of steps. A section's
+ * name ("For the sauce") is kept as a prefix on its first step, since steps are flat.
+ */
 function parseInstructions(value: unknown, depth = 0): string[] {
   if (depth > 4) return [];
 
@@ -127,7 +136,12 @@ function parseInstructions(value: unknown, depth = 0): string[] {
     if (entry && typeof entry === 'object') {
       const node = entry as Record<string, unknown>;
       if (node.itemListElement) {
-        steps.push(...parseInstructions(node.itemListElement, depth + 1));
+        const sectionSteps = parseInstructions(node.itemListElement, depth + 1);
+        const heading = hasType(node, 'HowToSection') ? toText(node.name) : '';
+        if (heading && sectionSteps.length > 0) {
+          sectionSteps[0] = `${heading.replace(/[:.]\s*$/, '')}: ${sectionSteps[0]}`;
+        }
+        steps.push(...sectionSteps);
         continue;
       }
       const text = toText(node.text ?? node.name ?? node.description);
@@ -138,10 +152,19 @@ function parseInstructions(value: unknown, depth = 0): string[] {
   return steps.filter((step) => step !== '').slice(0, MAX_INSTRUCTIONS);
 }
 
+/** Tags may be plain text or objects such as DefinedTerm / Thing with a `name`. */
+function labelOf(entry: unknown): string {
+  if (entry && typeof entry === 'object') {
+    const node = entry as Record<string, unknown>;
+    return toText(node.name ?? node.termCode ?? node['@value']);
+  }
+  return toText(entry);
+}
+
 function collectTags(values: unknown[]): string[] {
   const tags = new Set<string>();
   for (const entry of values) {
-    for (const part of toText(entry).split(',')) {
+    for (const part of labelOf(entry).split(',')) {
       const tag = part.trim();
       if (tag && tag.length <= 40) tags.add(tag);
       if (tags.size >= MAX_TAGS) break;
@@ -154,10 +177,14 @@ function collectTags(values: unknown[]): string[] {
 /** Only YouTube links survive; anything else is dropped by the recipe normalizer. */
 function parseVideoUrl(value: unknown): string | undefined {
   for (const entry of asArray(value)) {
-    if (!entry || typeof entry !== 'object') continue;
-    const node = entry as Record<string, unknown>;
-    for (const key of ['embedUrl', 'contentUrl', 'url']) {
-      const candidate = typeof node[key] === 'string' ? (node[key] as string).trim() : '';
+    const candidates =
+      typeof entry === 'string'
+        ? [entry]
+        : entry && typeof entry === 'object'
+          ? ['embedUrl', 'contentUrl', 'url'].map((key) => (entry as Record<string, unknown>)[key])
+          : [];
+    for (const raw of candidates) {
+      const candidate = typeof raw === 'string' ? raw.trim() : '';
       if (/youtube\.com|youtu\.be/i.test(candidate)) return candidate;
     }
   }
@@ -276,7 +303,10 @@ function draftFromMicrodata(html: string, sourceUrl: string): RecipeDraft | null
   const instructions =
     rawSteps.length === 1
       ? parseInstructions(rawSteps[0])
-      : rawSteps.map((step) => toText(step)).filter(Boolean).slice(0, MAX_INSTRUCTIONS);
+      : rawSteps
+          .flatMap((step) => step.split('\n').map((line) => toText(line)))
+          .filter(Boolean)
+          .slice(0, MAX_INSTRUCTIONS);
 
   // Sites that tag a whole article as `recipeInstructions` repeat the ingredient list
   // inside it; drop those lines so the steps stay readable.
@@ -296,6 +326,7 @@ function draftFromMicrodata(html: string, sourceUrl: string): RecipeDraft | null
       ...(props.recipeCuisine ?? []),
       ...(props.keywords ?? []),
     ]),
+    videoUrl: parseVideoUrl(props.video),
     imageUrl: parseImageUrl(props.image ?? props.thumbnailUrl, sourceUrl),
     sourceUrl,
   });

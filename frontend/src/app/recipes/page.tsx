@@ -4,17 +4,10 @@ import {
   Container,
   Typography,
   Box,
-  AppBar,
-  Toolbar,
   Button,
   Paper,
-  List,
-  ListItem,
-  ListItemButton,
-  ListItemText,
   CircularProgress,
   Alert,
-  Chip,
   Stack,
   IconButton,
   Dialog,
@@ -26,6 +19,11 @@ import {
   InputAdornment,
   Snackbar,
   Tooltip,
+  Fab,
+  Menu,
+  MenuItem,
+  ListItemIcon,
+  ListItemText,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -34,13 +32,13 @@ import DownloadIcon from '@mui/icons-material/Download';
 import UploadIcon from '@mui/icons-material/Upload';
 import SearchIcon from '@mui/icons-material/Search';
 import ClearIcon from '@mui/icons-material/Clear';
-import ShoppingCartIcon from '@mui/icons-material/ShoppingCart';
+import ShoppingCartIcon from '@mui/icons-material/ShoppingCartOutlined';
 import BookmarkIcon from '@mui/icons-material/Bookmark';
 import BookmarkAddOutlinedIcon from '@mui/icons-material/BookmarkAddOutlined';
-import BookmarksIcon from '@mui/icons-material/Bookmarks';
 import AddLinkIcon from '@mui/icons-material/AddLink';
-import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
-import EventNoteIcon from '@mui/icons-material/EventNote';
+import CalendarMonthIcon from '@mui/icons-material/CalendarMonthOutlined';
+import MoreVertIcon from '@mui/icons-material/MoreVert';
+import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
 import {
   AddToGroceryDialog,
   groceryCandidates,
@@ -48,9 +46,7 @@ import {
 import { PlanRecipeDialog } from '../../components/PlanRecipeDialog';
 import { isoDate } from '../../lib/week';
 import { ImportFromUrlDialog } from '../../components/ImportFromUrlDialog';
-import { ThemeToggle } from '../../components/ThemeToggle';
-import { LanguageToggle } from '../../components/LanguageToggle';
-import { UserMenu } from '../../components/UserMenu';
+import { AppHeader, floatingBottom } from '../../components/AppHeader';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { useSession } from 'next-auth/react';
@@ -59,7 +55,7 @@ import { useTranslation } from '../../i18n/LanguageProvider';
 import { OfflineIndicator } from '../../components/OfflineIndicator';
 import { useOnline } from '../../lib/useOnline';
 import { readOffline, writeOffline } from '../../lib/offlineStore';
-import { RecipeRows, ingredientNames, type RecipeSummary } from '../../components/RecipeRows';
+import { RecipeCards, ingredientNames, type RecipeSummary } from '../../components/RecipeCards';
 
 const RECIPES_CACHE_KEY = 'recipes.list';
 const PLANNED_CACHE_KEY = 'planned.ids';
@@ -99,6 +95,7 @@ export default function RecipesPage() {
   const [usingOfflineCopy, setUsingOfflineCopy] = useState(false);
   const [plannedIds, setPlannedIds] = useState<Set<string>>(new Set());
   const [urlImportOpen, setUrlImportOpen] = useState(false);
+  const [moreAnchor, setMoreAnchor] = useState<HTMLElement | null>(null);
 
   /** All whitespace-separated terms must match, so extra words narrow the list. */
   const filteredRecipes = useMemo(() => {
@@ -302,94 +299,60 @@ export default function RecipesPage() {
 
   return (
     <>
-      <AppBar position="static">
-        <Toolbar>
-          <Typography variant="h6" component="div" sx={{ flexGrow: 1 }}>
-            {t('recipes.title')}
-          </Typography>
-          <OfflineIndicator online={online} />
-          <Tooltip title={t('planned.title')}>
-            <IconButton
-              color="inherit"
-              aria-label={t('planned.openAria')}
-              onClick={() => router.push('/planned')}
-            >
-              <BookmarksIcon />
-            </IconButton>
-          </Tooltip>
-          <Tooltip title={t('planner.title')}>
-            <IconButton
-              color="inherit"
-              aria-label={t('planner.openAria')}
-              onClick={() => router.push('/planner')}
-            >
-              <EventNoteIcon />
-            </IconButton>
-          </Tooltip>
-          <Tooltip title={t('recipes.addRecipe')}>
-            <span>
+      <AppHeader
+        title={t('recipes.title')}
+        status={<OfflineIndicator online={online} />}
+        actions={
+          <>
+            <Tooltip title={t('recipes.moreActions')}>
               <IconButton
-                color="inherit"
-                aria-label={t('recipes.addRecipe')}
-                onClick={() => router.push('/recipes/add')}
-                disabled={!online}
+                aria-label={t('recipes.moreActions')}
+                aria-haspopup="true"
+                aria-controls={moreAnchor ? 'recipes-more-menu' : undefined}
+                aria-expanded={moreAnchor ? 'true' : undefined}
+                onClick={(e) => setMoreAnchor(e.currentTarget)}
               >
-                <AddIcon />
+                <MoreVertIcon />
               </IconButton>
-            </span>
-          </Tooltip>
-          <Tooltip title={t('urlImport.action')}>
-            <span>
-              <IconButton
-                color="inherit"
-                aria-label={t('urlImport.action')}
-                onClick={() => setUrlImportOpen(true)}
-                disabled={!online}
-              >
-                <AddLinkIcon />
-              </IconButton>
-            </span>
-          </Tooltip>
-          <Tooltip title={importing ? t('common.importing') : t('common.import')}>
-            <span>
-              <IconButton
-                color="inherit"
-                aria-label={t('common.import')}
+            </Tooltip>
+            <Menu
+              id="recipes-more-menu"
+              anchorEl={moreAnchor}
+              open={Boolean(moreAnchor)}
+              onClose={() => setMoreAnchor(null)}
+              onClick={() => setMoreAnchor(null)}
+              transformOrigin={{ horizontal: 'right', vertical: 'top' }}
+              anchorOrigin={{ horizontal: 'right', vertical: 'bottom' }}
+            >
+              <MenuItem onClick={() => setUrlImportOpen(true)} disabled={!online}>
+                <ListItemIcon>
+                  <AddLinkIcon fontSize="small" />
+                </ListItemIcon>
+                <ListItemText>{t('urlImport.action')}</ListItemText>
+              </MenuItem>
+              <MenuItem
                 onClick={() => fileInputRef.current?.click()}
                 disabled={importing || !online}
               >
-                <UploadIcon />
-              </IconButton>
-            </span>
-          </Tooltip>
-          <Tooltip title={t('recipes.exportAll')}>
-            <span>
-              <IconButton
-                color="inherit"
-                aria-label={t('recipes.exportAll')}
-                onClick={handleExportAll}
-                disabled={loading || recipes.length === 0}
-              >
-                <DownloadIcon />
-              </IconButton>
-            </span>
-          </Tooltip>
-          <Tooltip title={t('grocery.openAria')}>
-            <IconButton
-              color="inherit"
-              aria-label={t('grocery.openAria')}
-              onClick={() => router.push('/grocery')}
-            >
-              <ShoppingCartIcon />
-            </IconButton>
-          </Tooltip>
-          <LanguageToggle />
-          <ThemeToggle />
-          <UserMenu />
-        </Toolbar>
-      </AppBar>
+                <ListItemIcon>
+                  <UploadIcon fontSize="small" />
+                </ListItemIcon>
+                <ListItemText>
+                  {importing ? t('common.importing') : t('common.import')}
+                </ListItemText>
+              </MenuItem>
+              <MenuItem onClick={handleExportAll} disabled={loading || recipes.length === 0}>
+                <ListItemIcon>
+                  <DownloadIcon fontSize="small" />
+                </ListItemIcon>
+                <ListItemText>{t('recipes.exportAll')}</ListItemText>
+              </MenuItem>
+            </Menu>
+          </>
+        }
+      />
 
-      <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
+      <Container maxWidth="lg" sx={{ mt: { xs: 2, sm: 3 }, mb: 14 }}>
         <input
           ref={fileInputRef}
           type="file"
@@ -412,16 +375,22 @@ export default function RecipesPage() {
             ) : null}
             <TextField
               fullWidth
-              size="small"
               type="search"
-              label={t('recipes.search.label')}
               placeholder={t('recipes.search.placeholder')}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
+              inputProps={{ 'aria-label': t('recipes.search.label') }}
+              sx={{
+                '& .MuiOutlinedInput-root': {
+                  borderRadius: 4,
+                  bgcolor: 'background.paper',
+                  minHeight: 56,
+                },
+              }}
               InputProps={{
                 startAdornment: (
                   <InputAdornment position="start">
-                    <SearchIcon fontSize="small" />
+                    <SearchIcon />
                   </InputAdornment>
                 ),
                 endAdornment: search ? (
@@ -437,11 +406,33 @@ export default function RecipesPage() {
                 ) : null,
               }}
             />
-            {search.trim() ? (
-              <Typography variant="caption" color="text.secondary" sx={{ mt: 1, display: 'block' }}>
-                {tPlural('recipes.search.results', filteredRecipes.length)}
+            <Stack
+              direction="row"
+              alignItems="center"
+              justifyContent="space-between"
+              spacing={2}
+              sx={{ mt: 3 }}
+            >
+              <Typography variant="overline" color="text.secondary" sx={{ lineHeight: 1.4 }}>
+                {t('recipes.collection')}
               </Typography>
-            ) : null}
+              <Typography
+                variant="caption"
+                sx={{
+                  px: 1.5,
+                  py: 0.5,
+                  borderRadius: 9999,
+                  bgcolor: 'background.elevated',
+                  fontFamily: 'var(--font-headline)',
+                  fontWeight: 700,
+                  color: 'primary.main',
+                }}
+              >
+                {search.trim()
+                  ? tPlural('recipes.search.results', filteredRecipes.length)
+                  : tPlural('recipes.collectionCount', recipes.length)}
+              </Typography>
+            </Stack>
           </Box>
         ) : null}
 
@@ -465,8 +456,8 @@ export default function RecipesPage() {
             <CircularProgress />
           </Box>
         ) : recipes.length === 0 ? (
-          <Paper elevation={2} sx={{ p: 4, textAlign: 'center' }}>
-            <Typography variant="h6" color="text.secondary" gutterBottom>
+          <Paper sx={{ p: { xs: 3, sm: 5 }, textAlign: 'center' }}>
+            <Typography variant="h5" gutterBottom>
               {t('recipes.empty.title')}
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
@@ -491,8 +482,8 @@ export default function RecipesPage() {
             </Stack>
           </Paper>
         ) : filteredRecipes.length === 0 ? (
-          <Paper elevation={2} sx={{ p: 4, textAlign: 'center' }}>
-            <Typography variant="h6" color="text.secondary" gutterBottom>
+          <Paper sx={{ p: { xs: 3, sm: 5 }, textAlign: 'center' }}>
+            <Typography variant="h6" gutterBottom>
               {t('recipes.search.noResults.title')}
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
@@ -503,65 +494,112 @@ export default function RecipesPage() {
             </Button>
           </Paper>
         ) : (
-          <Paper elevation={2} sx={{ overflow: 'hidden' }}>
-            <RecipeRows
-              recipes={filteredRecipes}
-              onOpen={(recipe) => router.push(`/recipes/${encodeURIComponent(recipe.id)}`)}
-              actionsSpacing={32}
-              renderActions={(recipe) => (
-                <>
-                  <IconButton
-                    aria-label={
-                      plannedIds.has(recipe.id)
-                        ? t('planned.removeAria', { title: recipe.title })
-                        : t('planned.addAria', { title: recipe.title })
-                    }
-                    onClick={() => togglePlanned(recipe.id)}
-                    disabled={deletingId !== null || !online}
-                    color={plannedIds.has(recipe.id) ? 'primary' : 'default'}
-                  >
-                    {plannedIds.has(recipe.id) ? <BookmarkIcon /> : <BookmarkAddOutlinedIcon />}
-                  </IconButton>
-                  <IconButton
-                    aria-label={t('planner.addAria', { title: recipe.title })}
-                    onClick={() => setPlannerTarget(recipe)}
-                    disabled={deletingId !== null || !online}
-                  >
-                    <CalendarMonthIcon />
-                  </IconButton>
-                  <IconButton
-                    aria-label={t('grocery.addAria', { title: recipe.title })}
-                    onClick={() => setGroceryTarget(recipe)}
-                    disabled={deletingId !== null || !groceryCandidates(recipe).length}
-                    color="secondary"
-                  >
-                    <ShoppingCartIcon />
-                  </IconButton>
-                  <IconButton
-                    aria-label={t('recipes.editAria', { title: recipe.title })}
-                    onClick={() => router.push(`/recipes/${encodeURIComponent(recipe.id)}/edit`)}
-                    disabled={deletingId !== null || !online}
-                  >
-                    <EditIcon />
-                  </IconButton>
-                  <IconButton
-                    edge="end"
-                    aria-label={t('recipes.deleteAria', { title: recipe.title })}
-                    onClick={() => {
-                      setDeleteDialogError(null);
-                      setDeleteTarget(recipe);
-                    }}
-                    disabled={deletingId !== null || !online}
-                    color="error"
-                  >
-                    <DeleteIcon />
-                  </IconButton>
-                </>
-              )}
-            />
-          </Paper>
+          <RecipeCards
+            recipes={filteredRecipes}
+            onOpen={(recipe) => router.push(`/recipes/${encodeURIComponent(recipe.id)}`)}
+            renderActions={(recipe) => (
+              <>
+                <IconButton
+                  aria-label={
+                    plannedIds.has(recipe.id)
+                      ? t('planned.removeAria', { title: recipe.title })
+                      : t('planned.addAria', { title: recipe.title })
+                  }
+                  onClick={() => togglePlanned(recipe.id)}
+                  disabled={deletingId !== null || !online}
+                  color={plannedIds.has(recipe.id) ? 'primary' : 'default'}
+                >
+                  {plannedIds.has(recipe.id) ? <BookmarkIcon /> : <BookmarkAddOutlinedIcon />}
+                </IconButton>
+                <IconButton
+                  aria-label={t('planner.addAria', { title: recipe.title })}
+                  onClick={() => setPlannerTarget(recipe)}
+                  disabled={deletingId !== null || !online}
+                >
+                  <CalendarMonthIcon />
+                </IconButton>
+                <IconButton
+                  aria-label={t('grocery.addAria', { title: recipe.title })}
+                  onClick={() => setGroceryTarget(recipe)}
+                  disabled={deletingId !== null || !groceryCandidates(recipe).length}
+                >
+                  <ShoppingCartIcon />
+                </IconButton>
+                <IconButton
+                  aria-label={t('recipes.editAria', { title: recipe.title })}
+                  onClick={() => router.push(`/recipes/${encodeURIComponent(recipe.id)}/edit`)}
+                  disabled={deletingId !== null || !online}
+                >
+                  <EditIcon />
+                </IconButton>
+                <IconButton
+                  aria-label={t('recipes.deleteAria', { title: recipe.title })}
+                  onClick={() => {
+                    setDeleteDialogError(null);
+                    setDeleteTarget(recipe);
+                  }}
+                  disabled={deletingId !== null || !online}
+                  color="error"
+                >
+                  <DeleteIcon />
+                </IconButton>
+              </>
+            )}
+          />
         )}
+
+        {!loading && online ? (
+          <Paper
+            sx={{
+              mt: 3,
+              p: { xs: 2, sm: 2.5 },
+              display: 'flex',
+              alignItems: 'center',
+              gap: 2,
+              flexWrap: { xs: 'wrap', sm: 'nowrap' },
+            }}
+          >
+            <Box
+              sx={{
+                width: 48,
+                height: 48,
+                borderRadius: '50%',
+                bgcolor: 'background.elevated',
+                color: 'warning.main',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <AutoAwesomeIcon />
+            </Box>
+            <Box sx={{ flex: 1, minWidth: 200 }}>
+              <Typography variant="subtitle1" component="h2">
+                {t('recipes.inspire.title')}
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                {t('recipes.inspire.body')}
+              </Typography>
+            </Box>
+            <Button variant="outlined" startIcon={<AddLinkIcon />} onClick={() => setUrlImportOpen(true)}>
+              {t('recipes.inspire.cta')}
+            </Button>
+          </Paper>
+        ) : null}
       </Container>
+
+      {online ? (
+        <Fab
+          variant="extended"
+          color="primary"
+          onClick={() => router.push('/recipes/add')}
+          sx={{ position: 'fixed', right: { xs: 16, md: 32 }, bottom: floatingBottom }}
+        >
+          <AddIcon />
+          {t('recipes.newRecipe')}
+        </Fab>
+      ) : null}
 
       <Dialog
         open={Boolean(deleteTarget)}

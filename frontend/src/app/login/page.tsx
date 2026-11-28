@@ -6,14 +6,16 @@ import {
   Paper, 
   Typography, 
   Button, 
-  Alert 
+  Alert,
+  alpha,
 } from '@mui/material';
+import { AppHeader } from '../../components/AppHeader';
 import GoogleIcon from '@mui/icons-material/Google';
+import RestaurantMenuIcon from '@mui/icons-material/RestaurantMenu';
 import { signIn, getSession, getProviders } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import type { ClientSafeProvider } from 'next-auth/react';
-import { AppBar, Toolbar } from '@mui/material';
 import { ThemeToggle } from '../../components/ThemeToggle';
 import { LanguageToggle } from '../../components/LanguageToggle';
 import { useTranslation } from '../../i18n/LanguageProvider';
@@ -70,35 +72,56 @@ export default function LoginPage() {
 
   return (
     <>
-      <AppBar position="static">
-        <Toolbar>
-          <Typography variant="h6" component="div" sx={{ flexGrow: 1 }}>
-            {t('common.appName')}
-          </Typography>
-          <LanguageToggle />
-          <ThemeToggle />
-        </Toolbar>
-      </AppBar>
+      <AppHeader
+        title={t('common.appName')}
+        showNav={false}
+        showUser={false}
+        actions={
+          <>
+            <LanguageToggle />
+            <ThemeToggle />
+          </>
+        }
+      />
       <Container maxWidth="sm">
         <Box
           sx={{
-            marginTop: 8,
+            marginTop: { xs: 4, sm: 8 },
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
           }}
         >
           <Paper
-            elevation={3}
             sx={{
-              padding: 4,
+              padding: { xs: 3, sm: 5 },
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
               width: '100%',
+              borderRadius: 5,
             }}
           >
-            <Typography component="h1" variant="h4" gutterBottom>
+            <Box
+              sx={{
+                width: 72,
+                height: 72,
+                borderRadius: 4,
+                display: 'grid',
+                placeItems: 'center',
+                mb: 2,
+                bgcolor: (theme) => alpha(theme.palette.primary.main, 0.15),
+                color: 'primary.main',
+              }}
+            >
+              <RestaurantMenuIcon sx={{ fontSize: 40 }} />
+            </Box>
+            <Typography
+              component="h1"
+              variant="h4"
+              gutterBottom
+              sx={{ fontWeight: 800, letterSpacing: '-0.02em', textAlign: 'center' }}
+            >
               {t('login.title')}
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 3, textAlign: 'center' }}>
@@ -120,18 +143,11 @@ export default function LoginPage() {
             <Button
               variant="contained"
               fullWidth
+              size="large"
               startIcon={<GoogleIcon />}
               onClick={handleGoogleSignIn}
               disabled={isLoading || !providers?.google}
-              sx={{
-                mt: 2,
-                mb: 2,
-                py: 1.5,
-                backgroundColor: '#4285f4',
-                '&:hover': {
-                  backgroundColor: '#357ae8',
-                },
-              }}
+              sx={{ mt: 2, mb: 2, py: 1.5 }}
             >
               {isLoading ? t('login.signingIn') : t('login.signInWithGoogle')}
             </Button>

@@ -39,7 +39,7 @@ export function UserMenu() {
       <IconButton
         color="inherit"
         onClick={() => router.push('/login')}
-        sx={{ ml: 2 }}
+        sx={{ ml: 1 }}
       >
         {t('common.login')}
       </IconButton>
@@ -51,7 +51,7 @@ export function UserMenu() {
       <IconButton
         onClick={handleClick}
         size="small"
-        sx={{ ml: 2 }}
+        sx={{ ml: 0.5 }}
         aria-controls={open ? 'account-menu' : undefined}
         aria-haspopup="true"
         aria-expanded={open ? 'true' : undefined}
@@ -59,7 +59,14 @@ export function UserMenu() {
         <Avatar
           src={session.user.image || undefined}
           alt={session.user.name || 'User'}
-          sx={{ width: 32, height: 32 }}
+          sx={{
+            width: 36,
+            height: 36,
+            bgcolor: 'primary.main',
+            color: 'primary.contrastText',
+            fontFamily: 'var(--font-headline)',
+            fontWeight: 700,
+          }}
         >
           {session.user.name?.charAt(0).toUpperCase()}
         </Avatar>
@@ -90,7 +97,7 @@ export function UserMenu() {
               right: 14,
               width: 10,
               height: 10,
-              bgcolor: 'background.paper',
+              bgcolor: 'background.elevated',
               transform: 'translateY(-50%) rotate(45deg)',
               zIndex: 0,
             },
@@ -109,6 +116,7 @@ export function UserMenu() {
           </Box>
         </MenuItem>
         <Divider />
+        <MenuItem onClick={() => router.push('/settings')}>{t('settings.title')}</MenuItem>
         <MenuItem onClick={() => router.push('/features')}>{t('features.menu')}</MenuItem>
         <MenuItem onClick={handleSignOut}>{t('common.signOut')}</MenuItem>
       </Menu>
