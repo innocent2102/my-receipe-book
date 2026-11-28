@@ -202,14 +202,29 @@ function recipeInsertStatements(db: Database) {
       VALUES (@id, @title, @description, @prep_time, @cook_time, @servings, @tags, @video_url, @source_url, @image_url, @user_id, @created_at, @updated_at)
     `),
     ingredient: db.prepare(`
-      INSERT INTO ingredients (id, recipe_id, name, amount, unit)
-      VALUES (@id, @recipe_id, @name, @amount, @unit)
+      INSERT INTO ingredients (id, recipe_id, name, amount, unit, position)
+      VALUES (@id, @recipe_id, @name, @amount, @unit, @position)
     `),
     instruction: db.prepare(`
       INSERT INTO instructions (id, recipe_id, step_number, instruction)
       VALUES (@id, @recipe_id, @step_number, @instruction)
     `),
   };
+}
+
+function insertIngredients(
+  statement: ReturnType<typeof recipeInsertStatements>['ingredient'],
+  recipeId: string,
+  ingredients: NormalizedRecipe['ingredients']
+): void {
+  ingredients.forEach((ingredient, index) => {
+    statement.run({
+      id: generateRecipeId(),
+      recipe_id: recipeId,
+      ...ingredient,
+      position: index,
+    });
+  });
 }
 
 /** Writes one normalized recipe. Caller is responsible for the surrounding transaction. */
@@ -238,15 +253,7 @@ function insertRecipe(
     updated_at: now,
   });
 
-  for (const ing of recipe.ingredients) {
-    statements.ingredient.run({
-      id: generateRecipeId(),
-      recipe_id: recipeId,
-      name: ing.name,
-      amount: ing.amount,
-      unit: ing.unit,
-    });
-  }
+  insertIngredients(statements.ingredient, recipeId, recipe.ingredients);
 
   recipe.instructions.forEach((text, index) => {
     statements.instruction.run({
@@ -304,15 +311,7 @@ function updateRecipe(
   db.prepare('DELETE FROM ingredients WHERE recipe_id = ?').run(recipeId);
   db.prepare('DELETE FROM instructions WHERE recipe_id = ?').run(recipeId);
 
-  for (const ing of recipe.ingredients) {
-    statements.ingredient.run({
-      id: generateRecipeId(),
-      recipe_id: recipeId,
-      name: ing.name,
-      amount: ing.amount,
-      unit: ing.unit,
-    });
-  }
+  insertIngredients(statements.ingredient, recipeId, recipe.ingredients);
 
   recipe.instructions.forEach((text, index) => {
     statements.instruction.run({
@@ -335,7 +334,7 @@ export function loadRecipeDetail(db: Database, recipeId: string) {
   if (!row) return null;
 
   const ingRows = db
-    .prepare('SELECT * FROM ingredients WHERE recipe_id = ?')
+    .prepare('SELECT * FROM ingredients WHERE recipe_id = ? ORDER BY position, rowid')
     .all(recipeId) as IngredientRow[];
   const instRows = db
     .prepare('SELECT * FROM instructions WHERE recipe_id = ? ORDER BY step_number')
@@ -405,7 +404,7 @@ export function toRecipeSummaries(db: Database, recipes: RecipeRow[]) {
   const placeholders = ids.map(() => '?').join(',');
 
   const ingredientRows = db
-    .prepare(`SELECT * FROM ingredients WHERE recipe_id IN (${placeholders})`)
+    .prepare(`SELECT * FROM ingredients WHERE recipe_id IN (${placeholders}) ORDER BY recipe_id, position, rowid`)
     .all(...ids) as IngredientRow[];
 
   const instructionRows = db

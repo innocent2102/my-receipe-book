@@ -217,6 +217,23 @@ describe('GET /api/recipes/:id', () => {
 });
 
 describe('PUT /api/recipes/:id', () => {
+  it('persists the submitted ingredient order in detail and list responses', async () => {
+    const created = await api.post('/api/recipes').set(asUser(USER_A)).send(recipeInput());
+    expect(created.status).toBe(201);
+    const { id } = created.body.data;
+    const ingredients = [
+      { name: 'Milk', amount: 300, unit: 'ml' },
+      { name: 'Flour', amount: 200, unit: 'g' },
+    ];
+
+    const updated = await api.put(`/api/recipes/${id}`).set(asUser(USER_A)).send(recipeInput({ ingredients }));
+    expect(updated.status).toBe(200);
+    const detail = await api.get(`/api/recipes/${id}`).set(asUser(USER_A));
+    expect(detail.body.data.ingredients).toMatchObject(ingredients);
+    const list = await api.get('/api/recipes').set(asUser(USER_A));
+    expect(list.body.data.find((recipe: { id: string }) => recipe.id === id).ingredients).toMatchObject(ingredients);
+  });
+
   it('replaces fields, ingredients and steps', async () => {
     const created = await createRecipe(api, USER_A);
     const res = await api

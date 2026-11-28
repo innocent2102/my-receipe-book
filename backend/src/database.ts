@@ -93,9 +93,16 @@ export async function initDatabase() {
         name TEXT NOT NULL,
         amount REAL NOT NULL,
         unit TEXT NOT NULL,
+        position INTEGER NOT NULL DEFAULT 0,
         FOREIGN KEY (recipe_id) REFERENCES recipes(id) ON DELETE CASCADE
       )
     `);
+
+    const ingredientColumns = db.prepare('PRAGMA table_info(ingredients)').all() as { name: string }[];
+    if (!ingredientColumns.some(({ name }) => name === 'position')) {
+      // Legacy ingredients share position zero, so queries keep their insertion order by rowid.
+      db.exec('ALTER TABLE ingredients ADD COLUMN position INTEGER NOT NULL DEFAULT 0');
+    }
 
     // Create ingredient_catalog table (known ingredient names per user, for autocomplete)
     db.exec(`
