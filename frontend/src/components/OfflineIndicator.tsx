@@ -28,11 +28,10 @@ export function OfflineIndicator({ online, pending = 0 }: Props) {
     <Tooltip title={tooltip}>
       <Chip
         size="small"
-        color={online ? 'warning' : 'default'}
+        color={online ? 'warning' : 'secondary'}
         icon={online ? <SyncIcon /> : <CloudOffIcon />}
         label={label}
-        sx={{ mr: 1, color: 'inherit', borderColor: 'currentColor' }}
-        variant="outlined"
+        sx={{ textTransform: 'uppercase', letterSpacing: '0.04em', flexShrink: 0 }}
       />
     </Tooltip>
   );

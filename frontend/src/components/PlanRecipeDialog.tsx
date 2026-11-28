@@ -14,7 +14,7 @@ import {
 } from '@mui/material';
 import { useEffect, useState } from 'react';
 import { useTranslation } from '../i18n/LanguageProvider';
-import type { RecipeSummary } from './RecipeRows';
+import type { RecipeSummary } from './RecipeCards';
 
 type Props = {
   open: boolean;

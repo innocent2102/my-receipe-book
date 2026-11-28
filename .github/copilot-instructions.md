@@ -40,6 +40,21 @@ What to go through:
 - [ ] `frontend/src/lib/recipeExport.ts` — the JSON export/import format is the third producer of
       the model and has to stay in sync as well.
 
+## Every code change ships with unit tests
+
+**Whenever new code is delivered — a feature, a bug fix or a refactor that changes behaviour —
+it must come with unit tests in the same change.** A change is not complete until its tests are
+written and the whole suite passes.
+
+- [ ] Backend tests go in `backend/test/` (not `src/`). Test routes with supertest against
+      `createApp()` from `backend/src/app.ts`; `test/setup.ts` gives each file its own temp SQLite DB.
+- [ ] Frontend tests go in `frontend/test/`, mirroring `src/` (Vitest + jsdom + React Testing
+      Library); reuse the helpers in `test/utils/` and the mocks in `test/setup.ts`.
+- [ ] Bug fixes include a test that fails without the fix.
+- [ ] Test real behaviour (inputs → outputs, rendering, requests sent, user scoping, error
+      paths), not constants, re-exports or trivial accessors. Mock the network — no real calls.
+- [ ] `npm test` from the repository root passes (coverage: `npm run test:coverage --workspace=backend|frontend`).
+
 ## Other conventions
 
 - The browser never calls the Express backend directly: add a Next.js route handler under
@@ -48,4 +63,4 @@ What to go through:
   user id; legacy rows with a `NULL`/empty `user_id` stay visible.
 - Use parameterized SQL statements and validate/normalize untrusted input before writing.
 - Validate changes with `npx tsc --noEmit` and `npx next lint` in `frontend/`, and
-  `npx tsc --noEmit` in `backend/`.
+  `npx tsc --noEmit` in `backend/`, and run `npm test` from the repository root.

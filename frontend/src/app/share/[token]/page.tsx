@@ -2,15 +2,14 @@
 
 import {
   Alert,
-  AppBar,
   Box,
   Button,
   CircularProgress,
   Container,
   Paper,
-  Toolbar,
   Typography,
 } from '@mui/material';
+import { AppHeader } from '../../../components/AppHeader';
 import BookmarkAddIcon from '@mui/icons-material/BookmarkAdd';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
@@ -104,15 +103,16 @@ export default function SharedRecipePage() {
 
   return (
     <>
-      <AppBar position="static">
-        <Toolbar>
-          <Typography variant="h6" component="div" sx={{ flexGrow: 1 }}>
-            {t('common.appName')}
-          </Typography>
-          <LanguageToggle />
-          <ThemeToggle />
-        </Toolbar>
-      </AppBar>
+      <AppHeader
+        title={t('common.appName')}
+        showNav={false}
+        actions={
+          <>
+            <LanguageToggle />
+            <ThemeToggle />
+          </>
+        }
+      />
 
       <Container maxWidth="md" sx={{ mt: 4, mb: 4 }}>
         {error ? (

@@ -86,6 +86,32 @@ npm run build:frontend
 npm run build:backend
 ```
 
+### Error monitoring (Sentry)
+
+Sentry is enabled when a DSN is set (`backend/.env` and `frontend/.env.local` locally; service
+variables on Railway in production):
+
+| Service  | Variables |
+| -------- | --------- |
+| Backend  | `SENTRY_DSN`, `NODE_ENV=production` |
+| Frontend | `NEXT_PUBLIC_SENTRY_DSN`, `SENTRY_DSN`, `SENTRY_AUTH_TOKEN` (build time, uploads source maps — keep it secret) |
+
+Traces are sampled at 100% locally and 10% in production. The release is taken from
+`SENTRY_RELEASE` or Railway's `RAILWAY_GIT_COMMIT_SHA`.
+
+### Testing
+
+Unit tests use [Vitest](https://vitest.dev). Backend tests (`backend/test/`) run the routers with
+supertest against a temporary SQLite database; frontend tests (`frontend/test/`) use jsdom and
+React Testing Library.
+
+```bash
+npm test                # backend + frontend
+npm run test:backend
+npm run test:frontend
+npm run test:coverage --workspace=backend   # or --workspace=frontend
+```
+
 ## Project Structure
 
 ```

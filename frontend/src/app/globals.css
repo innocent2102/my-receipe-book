@@ -5,3 +5,17 @@ body {
   overflow-x: hidden;
 }
 
+/* Match the theme background before MUI mounts, so there is no white flash in dark mode. */
+html.light body {
+  background-color: #fdf8f6;
+  color: #1c1b1a;
+}
+
+html.dark body {
+  background-color: #121417;
+  color: #f9fafb;
+}
+
+body {
+  font-family: var(--font-body), Inter, 'Segoe UI', Roboto, sans-serif;
+}

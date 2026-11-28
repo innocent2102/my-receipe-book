@@ -1,0 +1,91 @@
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ImportFromUrlDialog } from '@/components/ImportFromUrlDialog';
+import { takeImportDraft } from '@/lib/importDraft';
+import { jsonResponse, renderWithProviders, tr } from '../utils/render';
+import { router } from '../utils/nextMocks';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+const draft = {
+  title: 'Imported soup',
+  ingredients: [{ name: 'Water', amount: 1, unit: 'l' }, { name: 'Salt', amount: 1, unit: 'tsp' }],
+  instructions: ['Boil'],
+  sourceUrl: 'https://example.com/soup',
+};
+
+function setup(fetchMock: ReturnType<typeof vi.fn>) {
+  vi.stubGlobal('fetch', fetchMock);
+  const onClose = vi.fn();
+  renderWithProviders(<ImportFromUrlDialog open onClose={onClose} />);
+  return { onClose, user: userEvent.setup() };
+}
+
+const urlField = () => screen.getByLabelText(tr('urlImport.urlLabel'));
+const fetchButton = () => screen.getByRole('button', { name: tr('urlImport.fetch') });
+
+describe('ImportFromUrlDialog', () => {
+  it('fetches a draft, previews it and continues to the add page', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ success: true, data: draft }));
+    const { onClose, user } = setup(fetchMock);
+    expect(fetchButton()).toBeDisabled();
+
+    await user.type(urlField(), '  https://example.com/soup ');
+    await user.click(fetchButton());
+
+    expect(await screen.findByText('Imported soup')).toBeInTheDocument();
+    expect(screen.getByText(tr('urlImport.summary', { ingredients: 2, steps: 1 }))).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith('/api/recipes/from-url', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'https://example.com/soup' }),
+    });
+
+    await user.click(screen.getByRole('button', { name: tr('urlImport.continue') }));
+    expect(onClose).toHaveBeenCalled();
+    expect(router.push).toHaveBeenCalledWith('/recipes/add');
+    expect(takeImportDraft()).toEqual(draft);
+  });
+
+  it('submits with Enter', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ success: true, data: draft }));
+    const { user } = setup(fetchMock);
+    await user.type(urlField(), 'https://example.com{Enter}');
+    expect(await screen.findByText('Imported soup')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['no_recipe_found', tr('urlImport.error.no_recipe_found')],
+    ['something_else', tr('urlImport.error.generic')],
+  ])('maps error code %s to a message', async (code, message) => {
+    const { user } = setup(vi.fn().mockResolvedValue(jsonResponse({ success: false, code }, 422)));
+    await user.type(urlField(), 'https://example.com');
+    await user.click(fetchButton());
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: tr('urlImport.continue') })).toBeNull();
+  });
+
+  it('shows a fetch error when the request fails', async () => {
+    const { user } = setup(vi.fn().mockRejectedValue(new TypeError('offline')));
+    await user.type(urlField(), 'https://example.com');
+    await user.click(fetchButton());
+    expect(await screen.findByText(tr('urlImport.error.fetch_failed'))).toBeInTheDocument();
+  });
+
+  it('editing the url discards the preview; cancel resets and closes', async () => {
+    const { onClose, user } = setup(vi.fn().mockResolvedValue(jsonResponse({ success: true, data: draft })));
+    await user.type(urlField(), 'https://example.com');
+    await user.click(fetchButton());
+    await screen.findByText('Imported soup');
+
+    await user.type(urlField(), '/x');
+    expect(screen.queryByText('Imported soup')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: tr('common.cancel') }));
+    expect(onClose).toHaveBeenCalled();
+    await waitFor(() => expect(urlField()).toHaveValue(''));
+  });
+});

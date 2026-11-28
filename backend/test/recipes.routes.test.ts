@@ -1,0 +1,477 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
+
+vi.mock('dns/promises', () => {
+  const lookup = vi.fn(async () => [{ address: '93.184.216.34', family: 4 }]);
+  return { lookup, default: { lookup } };
+});
+
+import {
+  createRecipeForUser,
+  findOwnedRecipeId,
+  loadRecipeDetail,
+  toRecipeSummaries,
+} from '../src/routes/recipes.js';
+import {
+  type Api,
+  asUser,
+  createRecipe,
+  db,
+  insertRecipeRow,
+  recipeInput,
+  setupApi,
+  USER_A,
+  USER_B,
+} from './helpers.js';
+
+let api: Api;
+
+beforeAll(async () => {
+  api = await setupApi();
+});
+
+beforeEach(() => {
+  db().exec('DELETE FROM recipes; DELETE FROM recipe_images; DELETE FROM ingredient_catalog; DELETE FROM tag_catalog;');
+});
+
+function insertImage(id: string) {
+  db()
+    .prepare(`INSERT INTO recipe_images (id, user_id, mime_type, data, created_at) VALUES (?, ?, ?, ?, ?)`)
+    .run(id, USER_A, 'image/png', Buffer.from([1, 2, 3]), new Date().toISOString());
+}
+
+const imageExists = (id: string) =>
+  db().prepare('SELECT 1 FROM recipe_images WHERE id = ?').get(id) !== undefined;
+
+describe('POST /api/recipes', () => {
+  it('creates a recipe with its ingredients, steps and tags', async () => {
+    const res = await api.post('/api/recipes').set(asUser(USER_A)).send(recipeInput());
+
+    expect(res.status).toBe(201);
+    expect(res.body.success).toBe(true);
+    expect(res.body.data).toMatchObject({
+      id: expect.any(String),
+      title: 'Pancakes',
+      description: 'Fluffy pancakes',
+      ingredients: [
+        { id: expect.any(String), name: 'Flour', amount: 200, unit: 'g' },
+        { id: expect.any(String), name: 'Milk', amount: 300, unit: 'ml' },
+      ],
+      instructions: ['Mix everything', 'Fry on a hot pan'],
+      prepTime: 10,
+      cookTime: 15,
+      servings: 4,
+      tags: ['breakfast'],
+      createdAt: expect.any(String),
+      updatedAt: expect.any(String),
+    });
+    expect(db().prepare('SELECT user_id FROM recipes WHERE id = ?').get(res.body.data.id)).toEqual({
+      user_id: USER_A,
+    });
+  });
+
+  it('normalizes untrusted input', async () => {
+    const res = await api
+      .post('/api/recipes')
+      .set(asUser(USER_A))
+      .send({
+        title: '  Soup  ',
+        description: '   ',
+        ingredients: [
+          { name: ' Water ', amount: '1.5', unit: ' l ' },
+          { name: 'Salt', amount: 'a pinch' },
+          { name: '   ', amount: 1 },
+          'not an object',
+          null,
+        ],
+        instructions: ['  Boil  ', '', 7, '   '],
+        prepTime: '20',
+        cookTime: 'soon',
+        servings: Number.NaN,
+        tags: [' Hot ', '', 3, 'Winter'],
+        videoUrl: 'https://vimeo.com/123',
+        sourceUrl: 'https://example.com',
+        imageUrl: 'data:image/png;base64,AAAA',
+      });
+
+    expect(res.status).toBe(201);
+    const recipe = res.body.data;
+    expect(recipe).toMatchObject({
+      title: 'Soup',
+      ingredients: [
+        { name: 'Water', amount: 1.5, unit: 'l' },
+        { name: 'Salt', amount: 0, unit: '' },
+      ],
+      instructions: ['Boil'],
+      prepTime: 20,
+      tags: ['Hot', 'Winter'],
+      sourceUrl: 'https://example.com/',
+    });
+    for (const key of ['description', 'cookTime', 'servings', 'videoUrl', 'imageUrl']) {
+      expect(recipe).not.toHaveProperty(key);
+    }
+  });
+
+  it('stores no tags when none are valid', async () => {
+    const recipe = await createRecipe(api, USER_A, { tags: 'not-an-array' });
+    expect(recipe).not.toHaveProperty('tags');
+  });
+
+  describe('video URLs', () => {
+    it.each([
+      ['https://www.youtube.com/watch?v=abc', true],
+      ['https://m.youtube.com/watch?v=abc', true],
+      ['https://music.youtube.com/watch?v=abc', true],
+      ['https://www.youtube-nocookie.com/embed/abc', true],
+      ['http://youtu.be/abc', true],
+      ['ftp://youtube.com/abc', false],
+      ['https://evil-youtube.com/abc', false],
+      ['not a url', false],
+    ])('%s kept: %s', async (videoUrl, kept) => {
+      const recipe = await createRecipe(api, USER_A, { videoUrl });
+      expect(recipe.videoUrl).toBe(kept ? videoUrl : undefined);
+    });
+  });
+
+  describe('source and image URLs', () => {
+    it.each([
+      ['sourceUrl', 'javascript:alert(1)', undefined],
+      ['sourceUrl', 'nonsense', undefined],
+      ['imageUrl', '/api/images/abc_DEF-1.jpg', '/api/images/abc_DEF-1.jpg'],
+      ['imageUrl', 'https://cdn.example.com/a.jpg', 'https://cdn.example.com/a.jpg'],
+      ['imageUrl', '/relative/a.jpg', undefined],
+      ['imageUrl', 'ftp://cdn.example.com/a.jpg', undefined],
+    ])('%s %s -> %s', async (field, value, expected) => {
+      const recipe = await createRecipe(api, USER_A, { [field]: value });
+      expect(recipe[field]).toBe(expected);
+    });
+  });
+
+  it.each([{}, { title: '   ' }, { title: 42 }])('rejects a payload without a title (%j)', async (body) => {
+    const res = await api.post('/api/recipes').set(asUser(USER_A)).send(body);
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ success: false, error: 'Title is required' });
+  });
+
+  it('adds ingredient names and tags to the autocomplete catalogs', async () => {
+    await createRecipe(api, USER_A, { tags: ['Dinner'] });
+    expect((await api.get('/api/ingredients').set(asUser(USER_A))).body.data).toEqual(['Flour', 'Milk']);
+    expect((await api.get('/api/tags').set(asUser(USER_A))).body.data).toEqual(['Dinner']);
+    expect((await api.get('/api/tags').set(asUser(USER_B))).body.data).toEqual([]);
+  });
+});
+
+describe('GET /api/recipes', () => {
+  it("lists the user's recipes and legacy recipes, newest first", async () => {
+    const first = await createRecipe(api, USER_A, { title: 'First' });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const second = await createRecipe(api, USER_A, { title: 'Second' });
+    await createRecipe(api, USER_B, { title: 'Not mine' });
+    insertRecipeRow({ id: 'legacy-null', title: 'Legacy null', userId: null });
+    insertRecipeRow({ id: 'legacy-empty', title: 'Legacy empty', userId: '' });
+
+    const res = await api.get('/api/recipes').set(asUser(USER_A));
+
+    expect(res.status).toBe(200);
+    const titles = res.body.data.map((r: any) => r.title);
+    expect(titles).toHaveLength(4);
+    expect(titles).toEqual(expect.arrayContaining(['First', 'Second', 'Legacy null', 'Legacy empty']));
+    expect(titles.indexOf('Second')).toBeLessThan(titles.indexOf('First'));
+
+    const summary = res.body.data.find((r: any) => r.id === second.id);
+    expect(summary).toEqual(second);
+    expect(res.body.data.find((r: any) => r.id === first.id).ingredients).toHaveLength(2);
+  });
+
+  it('returns an empty list for a new user', async () => {
+    const res = await api.get('/api/recipes').set(asUser('nobody'));
+    expect(res.body).toEqual({ success: true, data: [] });
+  });
+});
+
+describe('GET /api/recipes/:id', () => {
+  it('returns the recipe for its owner', async () => {
+    const created = await createRecipe(api, USER_A);
+    const res = await api.get(`/api/recipes/${created.id}`).set(asUser(USER_A));
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual(created);
+  });
+
+  it("hides another user's recipe", async () => {
+    const created = await createRecipe(api, USER_A);
+    const res = await api.get(`/api/recipes/${created.id}`).set(asUser(USER_B));
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ success: false, error: 'Recipe not found' });
+  });
+
+  it('shows legacy recipes to every user', async () => {
+    insertRecipeRow({ id: 'legacy', title: 'Legacy', userId: null });
+    const res = await api.get('/api/recipes/legacy').set(asUser(USER_B));
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ id: 'legacy', title: 'Legacy', ingredients: [], instructions: [] });
+  });
+
+  it('returns 404 for an unknown id and 400 for a blank one', async () => {
+    expect((await api.get('/api/recipes/missing').set(asUser(USER_A))).status).toBe(404);
+    expect((await api.get('/api/recipes/%20').set(asUser(USER_A))).status).toBe(400);
+  });
+});
+
+describe('PUT /api/recipes/:id', () => {
+  it('replaces fields, ingredients and steps', async () => {
+    const created = await createRecipe(api, USER_A);
+    const res = await api
+      .put(`/api/recipes/${created.id}`)
+      .set(asUser(USER_A))
+      .send({
+        title: 'Crepes',
+        ingredients: [{ name: 'Eggs', amount: 3, unit: '' }],
+        instructions: ['Whisk', 'Fry thin'],
+        tags: ['French'],
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({
+      id: created.id,
+      title: 'Crepes',
+      ingredients: [{ name: 'Eggs', amount: 3, unit: '' }],
+      instructions: ['Whisk', 'Fry thin'],
+      tags: ['French'],
+      createdAt: created.createdAt,
+    });
+    expect(res.body.data).not.toHaveProperty('description');
+    expect(db().prepare('SELECT COUNT(*) AS n FROM ingredients').get()).toEqual({ n: 1 });
+    expect((await api.get('/api/tags').set(asUser(USER_A))).body.data).toEqual(['breakfast', 'French']);
+  });
+
+  it('claims ownership of a legacy recipe', async () => {
+    insertRecipeRow({ id: 'legacy', userId: null });
+    const res = await api.put('/api/recipes/legacy').set(asUser(USER_B)).send({ title: 'Mine now' });
+    expect(res.status).toBe(200);
+    expect(db().prepare('SELECT user_id FROM recipes WHERE id = ?').get('legacy')).toEqual({ user_id: USER_B });
+    expect((await api.get('/api/recipes/legacy').set(asUser(USER_A))).status).toBe(404);
+  });
+
+  it("refuses to edit another user's recipe", async () => {
+    const created = await createRecipe(api, USER_A);
+    const res = await api.put(`/api/recipes/${created.id}`).set(asUser(USER_B)).send({ title: 'Hacked' });
+    expect(res.status).toBe(404);
+    expect(loadRecipeDetail(db(), created.id)?.title).toBe('Pancakes');
+  });
+
+  it('validates the id and title', async () => {
+    const created = await createRecipe(api, USER_A);
+    expect((await api.put(`/api/recipes/${created.id}`).set(asUser(USER_A)).send({ title: '' })).status).toBe(400);
+    expect((await api.put('/api/recipes/%20').set(asUser(USER_A)).send({ title: 'x' })).status).toBe(400);
+    expect((await api.put('/api/recipes/missing').set(asUser(USER_A)).send({ title: 'x' })).status).toBe(404);
+  });
+
+  it('deletes the previous uploaded photo when it is replaced and unused', async () => {
+    insertImage('old.png');
+    const created = await createRecipe(api, USER_A, { imageUrl: '/api/images/old.png' });
+
+    await api.put(`/api/recipes/${created.id}`).set(asUser(USER_A)).send(recipeInput({ imageUrl: '/api/images/old.png' }));
+    expect(imageExists('old.png')).toBe(true);
+
+    await api.put(`/api/recipes/${created.id}`).set(asUser(USER_A)).send(recipeInput({ imageUrl: 'https://cdn/x.jpg' }));
+    expect(imageExists('old.png')).toBe(false);
+  });
+
+  it('keeps a replaced photo that another recipe still uses', async () => {
+    insertImage('shared.png');
+    const one = await createRecipe(api, USER_A, { imageUrl: '/api/images/shared.png' });
+    await createRecipe(api, USER_A, { imageUrl: '/api/images/shared.png' });
+
+    await api.put(`/api/recipes/${one.id}`).set(asUser(USER_A)).send(recipeInput());
+    expect(imageExists('shared.png')).toBe(true);
+  });
+});
+
+describe('DELETE /api/recipes/:id', () => {
+  it('deletes an owned recipe with its rows and unused photo', async () => {
+    insertImage('photo.png');
+    const created = await createRecipe(api, USER_A, { imageUrl: '/api/images/photo.png' });
+
+    const res = await api.delete(`/api/recipes/${created.id}`).set(asUser(USER_A));
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ success: true });
+    expect(imageExists('photo.png')).toBe(false);
+    expect(db().prepare('SELECT COUNT(*) AS n FROM ingredients').get()).toEqual({ n: 0 });
+    expect((await api.delete(`/api/recipes/${created.id}`).set(asUser(USER_A))).status).toBe(404);
+  });
+
+  it("refuses to delete another user's recipe", async () => {
+    const created = await createRecipe(api, USER_A);
+    expect((await api.delete(`/api/recipes/${created.id}`).set(asUser(USER_B))).status).toBe(404);
+    expect(findOwnedRecipeId(db(), created.id, USER_A)).toBe(created.id);
+  });
+
+  it('lets any user delete a legacy recipe', async () => {
+    insertRecipeRow({ id: 'legacy', userId: '' });
+    expect((await api.delete('/api/recipes/legacy').set(asUser(USER_B))).status).toBe(200);
+  });
+
+  it('rejects a blank id', async () => {
+    expect((await api.delete('/api/recipes/%20').set(asUser(USER_A))).status).toBe(400);
+  });
+});
+
+describe('POST /api/recipes/import', () => {
+  it('imports the export envelope and counts skipped entries', async () => {
+    const res = await api
+      .post('/api/recipes/import')
+      .set(asUser(USER_A))
+      .send({ recipes: [recipeInput({ title: 'One' }), recipeInput({ title: 'Two' }), { title: '' }, 'junk', null] });
+
+    expect(res.status).toBe(201);
+    expect(res.body).toEqual({ success: true, data: { imported: 2, skipped: 3 } });
+    const titles = (await api.get('/api/recipes').set(asUser(USER_A))).body.data.map((r: any) => r.title);
+    expect(titles.sort()).toEqual(['One', 'Two']);
+  });
+
+  it('accepts a bare array', async () => {
+    const res = await api.post('/api/recipes/import').set(asUser(USER_A)).send([recipeInput()]);
+    expect(res.body.data).toEqual({ imported: 1, skipped: 0 });
+  });
+
+  it.each([
+    ['not an array', { recipes: 'nope' }, 400, /recipes" array/],
+    ['empty', { recipes: [] }, 400, /no recipes/],
+    ['without valid recipes', [{ description: 'no title' }], 400, /No valid recipes/],
+    ['too large', { recipes: Array.from({ length: 501 }, () => ({ title: 'x' })) }, 413, /max 500/],
+  ])('rejects an import that is %s', async (_label, body, status, error) => {
+    const res = await api.post('/api/recipes/import').set(asUser(USER_A)).send(body);
+    expect(res.status).toBe(status);
+    expect(res.body.error).toMatch(error);
+    expect(db().prepare('SELECT COUNT(*) AS n FROM recipes').get()).toEqual({ n: 0 });
+  });
+});
+
+describe('POST /api/recipes/from-url', () => {
+  let fetchMock: MockInstance<typeof fetch>;
+
+  beforeEach(() => {
+    fetchMock = vi.spyOn(globalThis, 'fetch');
+  });
+
+  afterEach(() => {
+    fetchMock.mockRestore();
+  });
+
+  it('returns a draft without saving anything', async () => {
+    const page = `<script type="application/ld+json">${JSON.stringify({
+      '@type': 'Recipe',
+      name: 'Toast',
+      recipeIngredient: ['2 slices bread'],
+    })}</script>`;
+    fetchMock.mockResolvedValue(new Response(page, { headers: { 'content-type': 'text/html' } }));
+
+    const res = await api
+      .post('/api/recipes/from-url')
+      .set(asUser('importer-1'))
+      .send({ url: 'https://example.com/toast' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({
+      title: 'Toast',
+      ingredients: [{ name: 'bread', amount: 2, unit: 'slice' }],
+      sourceUrl: 'https://example.com/toast',
+    });
+    expect(db().prepare('SELECT COUNT(*) AS n FROM recipes').get()).toEqual({ n: 0 });
+  });
+
+  it('requires a url', async () => {
+    const res = await api.post('/api/recipes/from-url').set(asUser('importer-2')).send({ url: '  ' });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('missing_url');
+  });
+
+  it('maps import errors to their status and code', async () => {
+    const res = await api
+      .post('/api/recipes/from-url')
+      .set(asUser('importer-3'))
+      .send({ url: 'http://127.0.0.1/' });
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ success: false, error: 'That address is not reachable', code: 'blocked_address' });
+  });
+
+  it('hides unexpected errors behind a 500', async () => {
+    const broken = new ReadableStream({
+      pull(controller) {
+        controller.error(new Error('stream broke'));
+      },
+    });
+    fetchMock.mockResolvedValue(new Response(broken, { headers: { 'content-type': 'text/html' } }));
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+
+    const res = await api
+      .post('/api/recipes/from-url')
+      .set(asUser('importer-4'))
+      .send({ url: 'https://example.com/' });
+    expect(res.status).toBe(500);
+    expect(res.body.code).toBe('unknown');
+  });
+
+  it('rate-limits each user to 10 imports a minute', async () => {
+    const attempt = (user: string) =>
+      api.post('/api/recipes/from-url').set(asUser(user)).send({ url: 'ftp://example.com' });
+
+    for (let i = 0; i < 10; i += 1) {
+      expect((await attempt('busy-user')).status).toBe(400);
+    }
+    const limited = await attempt('busy-user');
+    expect(limited.status).toBe(429);
+    expect(limited.body.code).toBe('rate_limited');
+    expect((await attempt('other-user')).status).toBe(400);
+  });
+});
+
+describe('recipe helpers', () => {
+  it('createRecipeForUser saves valid input and rejects input without a title', () => {
+    expect(createRecipeForUser(db(), USER_A, { title: ' ' })).toBeNull();
+
+    const id = createRecipeForUser(db(), USER_A, recipeInput({ title: 'Helper' })) as string;
+    expect(loadRecipeDetail(db(), id)).toMatchObject({ title: 'Helper', ingredients: [{}, {}] });
+  });
+
+  it('loadRecipeDetail returns null for an unknown id and orders steps', () => {
+    expect(loadRecipeDetail(db(), 'missing')).toBeNull();
+
+    const id = createRecipeForUser(db(), USER_A, recipeInput({ instructions: ['a', 'b', 'c'] })) as string;
+    expect(loadRecipeDetail(db(), id)?.instructions).toEqual(['a', 'b', 'c']);
+  });
+
+  it('loadRecipeDetail ignores malformed stored tags', () => {
+    insertRecipeRow({ id: 'bad-tags', tags: 'not json' });
+    insertRecipeRow({ id: 'object-tags', tags: '{"a":1}' });
+    expect(loadRecipeDetail(db(), 'bad-tags')?.tags).toBeUndefined();
+    expect(loadRecipeDetail(db(), 'object-tags')?.tags).toBeUndefined();
+  });
+
+  it('findOwnedRecipeId honours ownership and legacy rows', () => {
+    const id = createRecipeForUser(db(), USER_A, recipeInput()) as string;
+    insertRecipeRow({ id: 'legacy', userId: null });
+
+    expect(findOwnedRecipeId(db(), id, USER_A)).toBe(id);
+    expect(findOwnedRecipeId(db(), id, USER_B)).toBeNull();
+    expect(findOwnedRecipeId(db(), 'legacy', USER_B)).toBe('legacy');
+    expect(findOwnedRecipeId(db(), 'missing', USER_A)).toBeNull();
+  });
+
+  it('toRecipeSummaries handles no rows and groups ingredients per recipe', () => {
+    expect(toRecipeSummaries(db(), [])).toEqual([]);
+
+    const one = createRecipeForUser(db(), USER_A, recipeInput({ title: 'One' })) as string;
+    const two = createRecipeForUser(
+      db(),
+      USER_A,
+      recipeInput({ title: 'Two', ingredients: [{ name: 'Rice', amount: 1, unit: 'cup' }], instructions: ['x', 'y'] })
+    ) as string;
+    const rows = db().prepare('SELECT * FROM recipes WHERE id IN (?, ?) ORDER BY title').all(one, two) as any[];
+
+    const summaries = toRecipeSummaries(db(), rows);
+    expect(summaries.map((s) => [s.title, s.ingredients.length, s.instructions])).toEqual([
+      ['One', 2, ['Mix everything', 'Fry on a hot pan']],
+      ['Two', 1, ['x', 'y']],
+    ]);
+  });
+});

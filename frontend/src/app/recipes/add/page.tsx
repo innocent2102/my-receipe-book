@@ -9,15 +9,10 @@ import {
   Typography,
   Box,
   IconButton,
-  AppBar,
-  Toolbar,
   CircularProgress,
 } from '@mui/material';
-import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import { AppHeader } from '../../../components/AppHeader';
 import CloseIcon from '@mui/icons-material/Close';
-import { ThemeToggle } from '../../../components/ThemeToggle';
-import { LanguageToggle } from '../../../components/LanguageToggle';
-import { UserMenu } from '../../../components/UserMenu';
 import { RecipeForm, RecipeFormValues } from '../../../components/RecipeForm';
 import { takeImportDraft, type ImportedRecipeDraft } from '../../../lib/importDraft';
 import { useTranslation } from '../../../i18n/LanguageProvider';
@@ -83,24 +78,7 @@ export default function AddRecipePage() {
 
   return (
     <>
-      <AppBar position="static">
-        <Toolbar>
-          <IconButton
-            edge="start"
-            color="inherit"
-            onClick={() => router.back()}
-            sx={{ mr: 2 }}
-          >
-            <ArrowBackIcon />
-          </IconButton>
-          <Typography variant="h6" component="div" sx={{ flexGrow: 1 }}>
-            {t('add.appBarTitle')}
-          </Typography>
-          <LanguageToggle />
-          <ThemeToggle />
-          <UserMenu />
-        </Toolbar>
-      </AppBar>
+      <AppHeader title={t('add.appBarTitle')} back={() => router.back()} />
 
       <Container maxWidth="md" sx={{ mt: 4, mb: 4 }}>
         <Paper elevation={3} sx={{ p: 4 }}>
