@@ -1,0 +1,167 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import AddRecipePage from '@/app/recipes/add/page';
+import EditRecipePage from '@/app/recipes/[id]/edit/page';
+import { saveImportDraft } from '@/lib/importDraft';
+import { fetchCalls, jsonResponse, renderWithProviders, stubFetch, tr } from '../utils/render';
+import { navigation, router, sessionState, signedIn } from '../utils/nextMocks';
+
+const catalog = () => jsonResponse({ success: true, data: [] });
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('AddRecipePage', () => {
+  it('shows a spinner while the session loads', () => {
+    sessionState.status = 'loading';
+    stubFetch(catalog);
+    renderWithProviders(<AddRecipePage />);
+    expect(screen.getByRole('progressbar')).toBeInTheDocument();
+  });
+
+  it('redirects signed-out users to login', () => {
+    stubFetch(catalog);
+    const { container } = renderWithProviders(<AddRecipePage />);
+    expect(router.replace).toHaveBeenCalledWith('/login?callbackUrl=/recipes/add');
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('pre-fills an imported draft and saves it with its source', async () => {
+    signedIn();
+    saveImportDraft({
+      title: 'Imported soup',
+      ingredients: [{ name: 'leek', amount: 1, unit: '' }],
+      instructions: ['Boil'],
+      sourceUrl: 'https://example.com/soup',
+    });
+    const fetchMock = stubFetch((url) =>
+      url === '/api/recipes' ? jsonResponse({ success: true, data: { id: 'r1' } }, 201) : catalog()
+    );
+    renderWithProviders(<AddRecipePage />);
+
+    expect(await screen.findByDisplayValue('Imported soup')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: tr('add.save') }));
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith('/recipes'));
+    expect(fetchCalls(fetchMock, 'POST', '/api/recipes')[0].body).toMatchObject({
+      title: 'Imported soup',
+      instructions: ['Boil'],
+      sourceUrl: 'https://example.com/soup',
+    });
+    // The draft is consumed: it does not come back on the next visit.
+    expect(sessionStorage.getItem('recipe-book.importDraft')).toBeNull();
+  });
+
+  it('surfaces the server error and sends expired sessions to login', async () => {
+    signedIn();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    let status = 500;
+    stubFetch((url) =>
+      url === '/api/recipes' ? jsonResponse({ success: false }, status) : catalog()
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<AddRecipePage />);
+
+    await user.type(screen.getByRole('textbox', { name: /^Recipe Title/ }), 'Tea');
+    await user.click(screen.getByRole('button', { name: tr('add.save') }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(tr('add.saveFailedStatus', { status: 500 }));
+
+    status = 401;
+    await user.click(screen.getByRole('button', { name: tr('add.save') }));
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/login?callbackUrl=/recipes/add'));
+  });
+
+  it('closes with the back navigation', async () => {
+    signedIn();
+    stubFetch(catalog);
+    renderWithProviders(<AddRecipePage />);
+    await userEvent.click(screen.getByRole('button', { name: tr('common.close') }));
+    await userEvent.click(screen.getByRole('button', { name: tr('common.cancel') }));
+    await userEvent.click(screen.getByRole('button', { name: tr('nav.back') }));
+    expect(router.back).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('EditRecipePage', () => {
+  const recipe = {
+    id: 'r 1',
+    title: 'Pancakes',
+    ingredients: [{ id: 'i1', name: 'flour', amount: 200, unit: 'g' }],
+    instructions: ['Mix'],
+    servings: 2,
+  };
+
+  function setup(handler: (url: string, init: RequestInit) => Response) {
+    signedIn();
+    navigation.params = { id: 'r 1' };
+    const fetchMock = stubFetch((url, init) =>
+      url.startsWith('/api/recipes') ? handler(url, init) : catalog()
+    );
+    renderWithProviders(<EditRecipePage />);
+    return fetchMock;
+  }
+
+  it('loads the recipe into the form and saves changes', async () => {
+    const fetchMock = setup((_url, init) =>
+      init.method === 'PUT' ? jsonResponse({ success: true }) : jsonResponse({ success: true, data: recipe })
+    );
+
+    expect(await screen.findByDisplayValue('Pancakes')).toBeInTheDocument();
+    expect(fetchCalls(fetchMock, 'GET', '/api/recipes')[0].url).toBe('/api/recipes?id=r%201');
+    expect(screen.getByDisplayValue('flour')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: tr('edit.save') }));
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith('/recipes/r%201'));
+    expect(router.refresh).toHaveBeenCalled();
+    const [put] = fetchCalls(fetchMock, 'PUT', '/api/recipes');
+    expect(put.url).toBe('/api/recipes?id=r%201');
+    expect(put.body).toMatchObject({
+      title: 'Pancakes',
+      ingredients: [{ name: 'flour', amount: 200, unit: 'g' }],
+      servings: 2,
+    });
+  });
+
+  it('shows the not-found message', async () => {
+    setup(() => jsonResponse({ success: false }, 404));
+    expect(await screen.findByText(tr('detail.notFound'))).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: tr('edit.save') })).not.toBeInTheDocument();
+  });
+
+  it('shows the backend error message', async () => {
+    setup(() => jsonResponse({ success: false, error: 'Database down' }, 500));
+    expect(await screen.findByText('Database down')).toBeInTheDocument();
+  });
+
+  it('redirects to login when the session expired', async () => {
+    setup(() => jsonResponse({}, 401));
+    await waitFor(() =>
+      expect(router.replace).toHaveBeenCalledWith('/login?callbackUrl=%2Frecipes%2Fr%25201%2Fedit')
+    );
+  });
+
+  it('reports a failed save and can be cancelled', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    setup((_url, init) =>
+      init.method === 'PUT' ? jsonResponse({}, 400) : jsonResponse({ success: true, data: recipe })
+    );
+    await screen.findByDisplayValue('Pancakes');
+    await userEvent.click(screen.getByRole('button', { name: tr('edit.save') }));
+    expect(await screen.findByText(tr('edit.saveFailedStatus', { status: 400 }))).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: tr('common.cancel') }));
+    expect(router.push).toHaveBeenCalledWith('/recipes/r%201');
+  });
+
+  it('redirects signed-out users without loading', () => {
+    navigation.params = { id: 'r1' };
+    const fetchMock = stubFetch(catalog);
+    renderWithProviders(<EditRecipePage />);
+    expect(router.replace).toHaveBeenCalledWith('/login?callbackUrl=%2Frecipes%2Fr1%2Fedit');
+    expect(fetchCalls(fetchMock, 'GET', '/api/recipes')).toHaveLength(0);
+  });
+});

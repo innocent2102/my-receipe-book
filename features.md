@@ -259,3 +259,8 @@ The matching Next.js proxy routes live in `frontend/src/app/api/`.
 - **Shared types** between frontend and backend (`shared/src/types`).
 - **Automated tests** — Vitest unit and API tests (`backend/test/`, `frontend/test/`), run with
   `npm test` from the repository root.
+- **Error monitoring** with Sentry: errors, tracing, logs and (frontend) Session Replay. The backend
+  is initialised by `backend/src/instrument.ts` (loaded with `node --import`) plus
+  `Sentry.setupExpressErrorHandler` in `backend/src/app.ts`; the frontend by
+  `frontend/src/instrumentation-client.ts`, `instrumentation.ts`, `sentry.{server,edge}.config.ts`,
+  `app/global-error.tsx` and `withSentryConfig` in `next.config.js`. Disabled when no DSN is set.

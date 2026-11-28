@@ -1,0 +1,363 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import RecipesPage from '@/app/recipes/page';
+import { downloadRecipeExport } from '@/lib/recipeExport';
+import { readOffline, writeOffline } from '@/lib/offlineStore';
+import { isoDate } from '@/lib/week';
+import { fetchCalls, jsonResponse, renderWithProviders, stubFetch, tr } from '../utils/render';
+import { router, signedIn } from '../utils/nextMocks';
+
+vi.mock('@/lib/recipeExport', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/recipeExport')>()),
+  downloadRecipeExport: vi.fn(),
+  exportDateStamp: () => '2024-05-06',
+}));
+
+const recipes = [
+  {
+    id: 'r1',
+    title: 'Pancakes',
+    description: 'Sunday breakfast',
+    ingredients: [{ name: 'Flour', amount: 200, unit: 'g' }],
+    tags: ['sweet'],
+  },
+  { id: 'r2', title: 'Tomato soup', ingredients: [{ name: 'Tomato', amount: 4, unit: '' }], tags: ['dinner'] },
+  { id: 'r3', title: 'Plain water' },
+];
+
+type Handler = (url: string, init: RequestInit) => Response | undefined;
+
+/** Default backend: the recipe list, an empty planned list, a grocery list and meal plans. */
+function setup(handler: Handler = () => undefined, { authenticated = true } = {}) {
+  if (authenticated) signedIn();
+  let plannedIds: string[] = ['r2'];
+  const fetchMock = stubFetch((url, init) => {
+    const custom = handler(url, init);
+    if (custom) return custom;
+    const method = init.method ?? 'GET';
+    if (url.startsWith('/api/planned')) {
+      if (method === 'POST') plannedIds = [...plannedIds, JSON.parse(String(init.body)).recipeId];
+      if (method === 'DELETE') plannedIds = plannedIds.filter((id) => !url.endsWith(id));
+      return jsonResponse({ success: true, data: plannedIds.map((id) => ({ id })) });
+    }
+    if (url.startsWith('/api/grocery')) return jsonResponse({ success: true, data: { id: 'l', items: [] } });
+    if (url.startsWith('/api/meal-plans')) return jsonResponse({ success: true }, 201);
+    if (url === '/api/recipes' && method === 'GET') return jsonResponse({ success: true, data: recipes });
+    if (url.startsWith('/api/recipes?id=') && method === 'DELETE') return jsonResponse({ success: true });
+    throw new Error(`Unexpected ${method} ${url}`);
+  });
+  const view = renderWithProviders(<RecipesPage />);
+  return { ...view, fetchMock, user: userEvent.setup() };
+}
+
+const loadedTitle = () => screen.findByRole('heading', { name: 'Pancakes' });
+const moreMenu = () => screen.getByRole('button', { name: tr('recipes.moreActions') });
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.mocked(downloadRecipeExport).mockReset();
+});
+
+describe('RecipesPage', () => {
+  describe('loading', () => {
+    it('lists recipes with their count, caches them and opens one', async () => {
+      const { user } = setup();
+      await user.click(await loadedTitle());
+      expect(router.push).toHaveBeenCalledWith('/recipes/r1');
+      expect(screen.getByText(tr('recipes.collectionCount.other', { count: 3 }))).toBeInTheDocument();
+      expect(readOffline('recipes.list')).toEqual(recipes);
+    });
+
+    it('shows the empty state with create and import actions', async () => {
+      const { user } = setup((url, init) =>
+        url === '/api/recipes' && !init.method ? jsonResponse({ success: true, data: [] }) : undefined
+      );
+      await user.click(await screen.findByRole('button', { name: tr('recipes.empty.cta') }));
+      expect(router.push).toHaveBeenCalledWith('/recipes/add');
+      expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+    });
+
+    it('shows the load error and help text', async () => {
+      setup((url, init) =>
+        url === '/api/recipes' && !init.method ? jsonResponse({ success: false, error: 'DB down' }, 500) : undefined
+      );
+      expect(await screen.findByText('DB down')).toBeInTheDocument();
+      expect(screen.getByText(tr('recipes.loadErrorHelp'))).toBeInTheDocument();
+    });
+
+    it('falls back to the cached list when loading fails', async () => {
+      writeOffline('recipes.list', recipes);
+      setup((url, init) =>
+        url === '/api/recipes' && !init.method ? jsonResponse({ success: false }, 502) : undefined
+      );
+      expect(await loadedTitle()).toBeInTheDocument();
+      expect(screen.getByText(tr('offline.cachedRecipes'))).toBeInTheDocument();
+    });
+
+    it('redirects to login when the session expired', async () => {
+      setup((url, init) => (url === '/api/recipes' && !init.method ? jsonResponse({}, 401) : undefined));
+      await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/login?callbackUrl=/recipes'));
+    });
+
+    it('works read-only from the cache when offline without a session', async () => {
+      vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+      writeOffline('recipes.list', recipes);
+      writeOffline('planned.ids', ['r1']);
+      const { fetchMock } = setup(undefined, { authenticated: false });
+
+      expect(await loadedTitle()).toBeInTheDocument();
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: tr('planned.removeAria', { title: 'Pancakes' }) })).toBeDisabled();
+      expect(screen.getByRole('button', { name: tr('recipes.deleteAria', { title: 'Pancakes' }) })).toBeDisabled();
+      expect(screen.queryByText(tr('recipes.newRecipe'))).not.toBeInTheDocument();
+      expect(screen.queryByText(tr('recipes.inspire.title'))).not.toBeInTheDocument();
+    });
+  });
+
+  describe('search', () => {
+    it('matches every term across title, description, ingredients and tags', async () => {
+      const { user } = setup();
+      await loadedTitle();
+      const search = screen.getByRole('searchbox', { name: tr('recipes.search.label') });
+
+      await user.type(search, 'flour sunday');
+      expect(screen.getByRole('heading', { name: 'Pancakes' })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Tomato soup' })).not.toBeInTheDocument();
+      expect(screen.getByText(tr('recipes.search.results.one', { count: 1 }))).toBeInTheDocument();
+
+      await user.clear(search);
+      await user.type(search, 'DINNER');
+      expect(screen.getByRole('heading', { name: 'Tomato soup' })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Pancakes' })).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: tr('recipes.search.clear') }));
+      expect(screen.getByRole('heading', { name: 'Pancakes' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Plain water' })).toBeInTheDocument();
+    });
+
+    it('shows a no-results message that clears the search', async () => {
+      const { user } = setup();
+      await loadedTitle();
+      await user.type(screen.getByRole('searchbox'), '  sushi ');
+      expect(screen.getByText(tr('recipes.search.noResults.body', { query: 'sushi' }))).toBeInTheDocument();
+
+      const clearButtons = screen.getAllByRole('button', { name: tr('recipes.search.clear') });
+      await user.click(clearButtons[clearButtons.length - 1]);
+      expect(screen.getByRole('searchbox')).toHaveValue('');
+      expect(screen.getByRole('heading', { name: 'Pancakes' })).toBeInTheDocument();
+    });
+  });
+
+  describe('planned bookmarks', () => {
+    it('plans and unplans recipes', async () => {
+      const { fetchMock, user } = setup();
+      await user.click(await screen.findByRole('button', { name: tr('planned.addAria', { title: 'Pancakes' }) }));
+      expect(await screen.findByRole('button', { name: tr('planned.removeAria', { title: 'Pancakes' }) })).toBeInTheDocument();
+      expect(fetchCalls(fetchMock, 'POST', '/api/planned')[0].body).toEqual({ recipeId: 'r1' });
+
+      await user.click(screen.getByRole('button', { name: tr('planned.removeAria', { title: 'Tomato soup' }) }));
+      expect(await screen.findByRole('button', { name: tr('planned.addAria', { title: 'Tomato soup' }) })).toBeInTheDocument();
+      expect(fetchCalls(fetchMock, 'DELETE', '/api/planned')[0].url).toBe('/api/planned?id=r2');
+      expect(readOffline('planned.ids')).toEqual(['r1']);
+    });
+
+    it('reports a failed update', async () => {
+      const { user } = setup((url, init) =>
+        url.startsWith('/api/planned') && init.method === 'POST' ? jsonResponse({}, 500) : undefined
+      );
+      await user.click(await screen.findByRole('button', { name: tr('planned.addAria', { title: 'Pancakes' }) }));
+      expect(await screen.findByText(tr('planned.updateFailed'))).toBeInTheDocument();
+    });
+
+    it('uses the cached planned ids when the planned list cannot load', async () => {
+      writeOffline('planned.ids', ['r3']);
+      setup((url) => {
+        if (url.startsWith('/api/planned')) throw new TypeError('offline');
+        return undefined;
+      });
+      expect(
+        await screen.findByRole('button', { name: tr('planned.removeAria', { title: 'Plain water' }) })
+      ).toBeInTheDocument();
+    });
+  });
+
+  describe('deleting', () => {
+    it('confirms before deleting and removes the card', async () => {
+      const { fetchMock, user } = setup();
+      await user.click(await screen.findByRole('button', { name: tr('recipes.deleteAria', { title: 'Pancakes' }) }));
+      const dialog = await screen.findByRole('dialog', { name: tr('recipes.delete.title') });
+      expect(dialog).toHaveTextContent(tr('recipes.delete.body', { title: 'Pancakes' }));
+
+      await user.click(within(dialog).getByRole('button', { name: tr('common.delete') }));
+
+      await waitFor(() => expect(screen.queryByRole('heading', { name: 'Pancakes' })).not.toBeInTheDocument());
+      expect(fetchCalls(fetchMock, 'DELETE', '/api/recipes')[0].url).toBe('/api/recipes?id=r1');
+    });
+
+    it('can be cancelled', async () => {
+      const { fetchMock, user } = setup();
+      await user.click(await screen.findByRole('button', { name: tr('recipes.deleteAria', { title: 'Pancakes' }) }));
+      await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: tr('common.cancel') }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(fetchCalls(fetchMock, 'DELETE', '/api/recipes')).toHaveLength(0);
+    });
+
+    it.each([
+      ['404', () => jsonResponse({}, 404), tr('recipes.delete.notFound')],
+      ['other errors', () => jsonResponse({}, 500), tr('recipes.delete.failed')],
+      ['a backend message', () => jsonResponse({ error: 'In use' }, 409), 'In use'],
+      ['network failures', () => { throw new TypeError('offline'); }, tr('recipes.delete.network')],
+    ])('keeps the dialog open and explains %s', async (_label, respond, message) => {
+      const { user } = setup((url, init) =>
+        url.startsWith('/api/recipes?id=') && init.method === 'DELETE' ? (respond as () => Response)() : undefined
+      );
+      await user.click(await screen.findByRole('button', { name: tr('recipes.deleteAria', { title: 'Pancakes' }) }));
+      const dialog = await screen.findByRole('dialog');
+      await user.click(within(dialog).getByRole('button', { name: tr('common.delete') }));
+      expect(await within(dialog).findByText(message)).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Pancakes', hidden: true })).toBeInTheDocument();
+    });
+
+    it('redirects to login when the session expired', async () => {
+      const { user } = setup((url, init) =>
+        url.startsWith('/api/recipes?id=') && init.method === 'DELETE' ? jsonResponse({}, 401) : undefined
+      );
+      await user.click(await screen.findByRole('button', { name: tr('recipes.deleteAria', { title: 'Pancakes' }) }));
+      await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: tr('common.delete') }));
+      await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/login?callbackUrl=/recipes'));
+    });
+  });
+
+  describe('card actions', () => {
+    it('opens the editor', async () => {
+      const { user } = setup();
+      await user.click(await screen.findByRole('button', { name: tr('recipes.editAria', { title: 'Tomato soup' }) }));
+      expect(router.push).toHaveBeenCalledWith('/recipes/r2/edit');
+    });
+
+    it('adds a recipe to the shopping list', async () => {
+      const { fetchMock, user } = setup();
+      expect(await screen.findByRole('button', { name: tr('grocery.addAria', { title: 'Plain water' }) })).toBeDisabled();
+      await user.click(screen.getByRole('button', { name: tr('grocery.addAria', { title: 'Tomato soup' }) }));
+      await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: tr('common.add') }));
+
+      expect(await screen.findByText(tr('grocery.added.one', { count: 1 }))).toBeInTheDocument();
+      expect(fetchCalls(fetchMock, 'POST', '/api/grocery')[0].body).toEqual({
+        items: [{ name: 'Tomato', amount: 4, unit: '', recipeId: 'r2' }],
+      });
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      await user.click(screen.getByRole('button', { name: tr('grocery.viewList') }));
+      expect(router.push).toHaveBeenCalledWith('/grocery');
+    });
+
+    it('plans a meal for today', async () => {
+      const { fetchMock, user } = setup();
+      await user.click(await screen.findByRole('button', { name: tr('planner.addAria', { title: 'Pancakes' }) }));
+      await user.click(await screen.findByRole('button', { name: tr('planner.addToPlan') }));
+
+      expect(await screen.findByText(tr('planner.added', { title: 'Pancakes' }))).toBeInTheDocument();
+      expect(fetchCalls(fetchMock, 'POST', '/api/meal-plans')[0].body).toEqual({
+        recipeId: 'r1',
+        date: isoDate(new Date()),
+      });
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      await user.click(screen.getByRole('button', { name: tr('planner.viewPlan') }));
+      expect(router.push).toHaveBeenCalledWith('/planner');
+    });
+
+    it('starts a new recipe from the floating button', async () => {
+      const { user } = setup();
+      await loadedTitle();
+      await user.click(screen.getByRole('button', { name: tr('recipes.newRecipe') }));
+      expect(router.push).toHaveBeenCalledWith('/recipes/add');
+    });
+  });
+
+  describe('⋮ menu', () => {
+    it('exports all recipes', async () => {
+      const { user } = setup();
+      await loadedTitle();
+      await user.click(moreMenu());
+      await user.click(screen.getByRole('menuitem', { name: tr('recipes.exportAll') }));
+      expect(downloadRecipeExport).toHaveBeenCalledWith(recipes, 'my-recipes-2024-05-06');
+    });
+
+    it('opens the import-from-link dialog', async () => {
+      const { user } = setup();
+      await loadedTitle();
+      await user.click(moreMenu());
+      await user.click(screen.getByRole('menuitem', { name: tr('urlImport.action') }));
+      expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    });
+
+    it('opens the import dialog from the inspiration card', async () => {
+      const { user } = setup();
+      await loadedTitle();
+      await user.click(screen.getByRole('button', { name: tr('recipes.inspire.cta') }));
+      expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    });
+
+    it('opens the file picker for importing', async () => {
+      const { container, user } = setup();
+      await loadedTitle();
+      const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+      const click = vi.spyOn(input, 'click').mockImplementation(() => undefined);
+      await user.click(moreMenu());
+      await user.click(screen.getByRole('menuitem', { name: tr('common.import') }));
+      expect(click).toHaveBeenCalled();
+    });
+  });
+
+  describe('importing a file', () => {
+    function pick(container: HTMLElement, content: string) {
+      const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+      fireEvent.change(input, {
+        target: { files: [new File([content], 'recipes.json', { type: 'application/json' })] },
+      });
+    }
+
+    it('posts the file, reports the result and reloads', async () => {
+      const payload = { version: 1, recipes: [{ title: 'New' }] };
+      const { container, fetchMock } = setup((url) =>
+        url === '/api/recipes/import' ? jsonResponse({ success: true, data: { imported: 2, skipped: 1 } }) : undefined
+      );
+      await loadedTitle();
+      const loadsBefore = fetchCalls(fetchMock, 'GET', '/api/recipes').length;
+      pick(container, JSON.stringify(payload));
+
+      expect(
+        await screen.findByText(
+          `${tr('recipes.import.success.other', { count: 2 })} ${tr('recipes.import.skipped.one', { count: 1 })}`
+        )
+      ).toBeInTheDocument();
+      expect(fetchCalls(fetchMock, 'POST', '/api/recipes/import')[0].body).toEqual(payload);
+      await waitFor(() => expect(fetchCalls(fetchMock, 'GET', '/api/recipes')).toHaveLength(loadsBefore + 1));
+    });
+
+    it('rejects files that are not JSON without calling the API', async () => {
+      const { container, fetchMock } = setup();
+      await loadedTitle();
+      pick(container, 'not json');
+      expect(await screen.findByText(tr('recipes.import.invalidJson'))).toBeInTheDocument();
+      expect(fetchCalls(fetchMock, 'POST', '/api/recipes/import')).toHaveLength(0);
+    });
+
+    it('shows the server error for rejected files', async () => {
+      const { container } = setup((url) =>
+        url === '/api/recipes/import' ? jsonResponse({ success: false }, 400) : undefined
+      );
+      await loadedTitle();
+      pick(container, '{}');
+      expect(await screen.findByText(tr('recipes.import.failed'))).toBeInTheDocument();
+    });
+
+    it('redirects to login when the session expired', async () => {
+      const { container } = setup((url) => (url === '/api/recipes/import' ? jsonResponse({}, 401) : undefined));
+      await loadedTitle();
+      pick(container, '{}');
+      await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/login?callbackUrl=/recipes'));
+    });
+  });
+});

@@ -17,6 +17,14 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.{ts,tsx}'],
+      // Framework/Sentry glue that only runs inside the Next.js runtime.
+      exclude: [
+        'src/**/*.d.ts',
+        'src/instrumentation.ts',
+        'src/instrumentation-client.ts',
+        'src/sentry.*.config.ts',
+        'src/app/api/auth/\\[...nextauth\\]/route.ts',
+      ],
     },
   },
 });

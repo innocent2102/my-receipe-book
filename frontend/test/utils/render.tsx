@@ -1,4 +1,5 @@
 import { render, type RenderOptions } from '@testing-library/react';
+import { vi } from 'vitest';
 import { ThemeProvider } from '@mui/material/styles';
 import type { ReactElement, ReactNode } from 'react';
 import { LanguageProvider } from '@/i18n/LanguageProvider';
@@ -33,4 +34,23 @@ export function jsonResponse(body: unknown, status = 200) {
     status,
     headers: { 'Content-Type': 'application/json' },
   });
+}
+
+type FetchHandler = (url: string, init: RequestInit) => Response | Promise<Response>;
+
+/** Replaces global fetch with a router function; restore with `vi.unstubAllGlobals()`. */
+export function stubFetch(handler: FetchHandler) {
+  const mock = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => handler(String(input), init));
+  vi.stubGlobal('fetch', mock);
+  return mock;
+}
+
+/** Calls whose URL starts with `prefix` and use `method` (GET when the request had none). */
+export function fetchCalls(mock: ReturnType<typeof stubFetch>, method: string, prefix: string) {
+  return mock.mock.calls
+    .filter(([input, init]) => (init?.method ?? 'GET') === method && String(input).startsWith(prefix))
+    .map(([input, init]) => ({
+      url: String(input),
+      body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined,
+    }));
 }

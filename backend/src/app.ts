@@ -1,3 +1,4 @@
+import * as Sentry from '@sentry/node';
 import express from 'express';
 import cors from 'cors';
 import { isDbAvailable } from './database.js';
@@ -35,6 +36,8 @@ export function createApp() {
   app.use('/api/meal-plans', mealPlansRouter);
   app.use('/api/share', shareRouter);
   app.use('/api/images', imagesRouter);
+
+  Sentry.setupExpressErrorHandler(app);
 
   return app;
 }

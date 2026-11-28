@@ -1,3 +1,4 @@
+const { withSentryConfig } = require('@sentry/nextjs/config');
 const defaultRuntimeCaching = require('next-pwa/cache');
 
 /**
@@ -33,5 +34,14 @@ const nextConfig = {
   transpilePackages: ['@my-receipe-book/shared'],
 };
 
-module.exports = withPWA(nextConfig);
+module.exports = withSentryConfig(withPWA(nextConfig), {
+  org: 'personal-projects-h0',
+  project: 'my-recipe-book-frontend',
+  // Railway exposes the deployed commit at build time; injected into all runtimes.
+  release: { name: process.env.SENTRY_RELEASE || process.env.RAILWAY_GIT_COMMIT_SHA },
+  // Source maps are uploaded only when SENTRY_AUTH_TOKEN is set (e.g. in CI).
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  widenClientFileUpload: true,
+  silent: !process.env.CI,
+});
 

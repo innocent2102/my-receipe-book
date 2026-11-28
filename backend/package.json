@@ -5,9 +5,9 @@
   "type": "module",
   "main": "./dist/index.js",
   "scripts": {
-    "dev": "npx tsx watch src/index.ts",
+    "dev": "npx tsx watch --import ./src/instrument.ts src/index.ts",
     "build": "tsc",
-    "start": "node dist/index.js",
+    "start": "node --enable-source-maps --import ./dist/instrument.js dist/index.js",
     "clean": "rm -rf dist",
     "db:check": "npx tsx scripts/check-db.ts",
     "test": "vitest run",
@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@my-receipe-book/shared": "*",
+    "@sentry/node": "^11.20.0",
     "better-sqlite3": "^12.8.0",
     "cheerio": "^1.2.0",
     "cors": "^2.8.5",

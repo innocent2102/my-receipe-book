@@ -10,7 +10,7 @@ afterEach(() => {
 
 type Handler = (url: string, init?: RequestInit) => Response | Promise<Response>;
 
-function setup(handler: Handler, recipeId: string | undefined = 'r 1') {
+function setup(handler: Handler, { recipeId }: { recipeId?: string } = { recipeId: 'r 1' }) {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => handler(url, init));
   vi.stubGlobal('fetch', fetchMock);
   const onClose = vi.fn();
@@ -91,7 +91,7 @@ describe('ShareRecipeDialog', () => {
   });
 
   it('does nothing without a recipe id', async () => {
-    const { fetchMock } = setup(() => jsonResponse({}), undefined);
+    const { fetchMock } = setup(() => jsonResponse({}), {});
     expect(screen.getByRole('button', { name: tr('share.create') })).toBeDisabled();
     expect(fetchMock).not.toHaveBeenCalled();
   });

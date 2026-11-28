@@ -1,0 +1,176 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import RecipeDetailPage from '@/app/recipes/[id]/page';
+import { downloadRecipeExport } from '@/lib/recipeExport';
+import { readOffline, writeOffline } from '@/lib/offlineStore';
+import { isoDate } from '@/lib/week';
+import { fetchCalls, jsonResponse, renderWithProviders, stubFetch, tr } from '../utils/render';
+import { navigation, router, signedIn } from '../utils/nextMocks';
+
+vi.mock('@/lib/recipeExport', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/recipeExport')>()),
+  downloadRecipeExport: vi.fn(),
+}));
+
+const recipe = {
+  id: 'r1',
+  title: 'Pancakes',
+  ingredients: [
+    { id: 'i1', name: 'Flour', amount: 200, unit: 'g' },
+    { id: 'i2', name: '  ', amount: 0, unit: '' },
+  ],
+  instructions: ['Mix', 'Fry'],
+};
+
+type Handler = (url: string, init: RequestInit) => Response;
+
+const okRecipe = () => jsonResponse({ success: true, data: recipe });
+const grocery = () => jsonResponse({ success: true, data: { id: 'l', items: [] } });
+
+function setOnline(online: boolean) {
+  vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(online);
+}
+
+function setup(handler: Handler = okRecipe, { authenticated = true } = {}) {
+  if (authenticated) signedIn();
+  navigation.params = { id: 'r1' };
+  const fetchMock = stubFetch((url, init) => {
+    if (url.startsWith('/api/grocery')) return grocery();
+    if (url.startsWith('/api/meal-plans')) return jsonResponse({ success: true }, 201);
+    return handler(url, init);
+  });
+  renderWithProviders(<RecipeDetailPage />);
+  return { fetchMock, user: userEvent.setup() };
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.mocked(downloadRecipeExport).mockReset();
+});
+
+describe('RecipeDetailPage', () => {
+  it('loads the recipe and caches it for offline use', async () => {
+    const { fetchMock } = setup();
+    expect(await screen.findByRole('heading', { name: 'Pancakes' })).toBeInTheDocument();
+    expect(fetchCalls(fetchMock, 'GET', '/api/recipes')[0].url).toBe('/api/recipes?id=r1');
+    expect(readOffline('recipes.detail.r1')).toEqual(recipe);
+  });
+
+  it.each([
+    ['404', () => jsonResponse({}, 404), tr('detail.notFound')],
+    ['backend errors', () => jsonResponse({ success: false, error: 'Kaboom' }, 500), 'Kaboom'],
+    ['network failures', () => { throw new TypeError('offline'); }, 'offline'],
+  ])('shows an error for %s when nothing is cached', async (_label, handler, message) => {
+    setup(handler as Handler);
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: tr('recipes.moreActions') })).toBeDisabled();
+  });
+
+  it('falls back to the cached copy when loading fails', async () => {
+    writeOffline('recipes.detail.r1', recipe);
+    setup(() => jsonResponse({}, 503));
+    expect(await screen.findByRole('heading', { name: 'Pancakes' })).toBeInTheDocument();
+    expect(screen.getByText(tr('offline.cachedRecipes'))).toBeInTheDocument();
+  });
+
+  it('redirects to login when the session expired', async () => {
+    setup(() => jsonResponse({}, 401));
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/login?callbackUrl=%2Frecipes%2Fr1'));
+  });
+
+  it('redirects signed-out users while online', () => {
+    setup(okRecipe, { authenticated: false });
+    expect(router.replace).toHaveBeenCalledWith('/login?callbackUrl=%2Frecipes%2Fr1');
+  });
+
+  it('shows the cached copy to signed-out users while offline', async () => {
+    setOnline(false);
+    writeOffline('recipes.detail.r1', recipe);
+    const { fetchMock } = setup(okRecipe, { authenticated: false });
+    expect(await screen.findByRole('heading', { name: 'Pancakes' })).toBeInTheDocument();
+    expect(screen.getByText(tr('offline.label'))).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: tr('share.action') })).toBeDisabled();
+    expect(screen.getByRole('button', { name: tr('detail.planMeal') })).toBeDisabled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  describe('⋮ menu', () => {
+    it('opens the editor', async () => {
+      const { user } = setup();
+      await screen.findByRole('heading', { name: 'Pancakes' });
+      await user.click(screen.getByRole('button', { name: tr('recipes.moreActions') }));
+      await user.click(screen.getByRole('menuitem', { name: tr('common.edit') }));
+      expect(router.push).toHaveBeenCalledWith('/recipes/r1/edit');
+    });
+
+    it('exports the recipe as a file named after it', async () => {
+      const { user } = setup();
+      await screen.findByRole('heading', { name: 'Pancakes' });
+      await user.click(screen.getByRole('button', { name: tr('recipes.moreActions') }));
+      await user.click(screen.getByRole('menuitem', { name: tr('common.export') }));
+      expect(downloadRecipeExport).toHaveBeenCalledWith([recipe], 'pancakes');
+      await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+    });
+
+    it('disables editing while offline', async () => {
+      setOnline(false);
+      writeOffline('recipes.detail.r1', recipe);
+      const { user } = setup(() => {
+        throw new TypeError('offline');
+      });
+      await screen.findByRole('heading', { name: 'Pancakes' });
+      await user.click(screen.getByRole('button', { name: tr('recipes.moreActions') }));
+      expect(screen.getByRole('menuitem', { name: tr('common.edit') })).toHaveAttribute('aria-disabled', 'true');
+    });
+  });
+
+  it('adds the named ingredients to the shopping list', async () => {
+    const { fetchMock, user } = setup();
+    await user.click(await screen.findByRole('button', { name: tr('detail.toShoppingList') }));
+
+    const dialog = await screen.findByRole('dialog');
+    // The blank ingredient row is not offered.
+    expect(within(dialog).getAllByRole('checkbox')).toHaveLength(1);
+    await user.click(within(dialog).getByRole('button', { name: tr('common.add') }));
+
+    expect(await screen.findByText(tr('grocery.added.one', { count: 1 }))).toBeInTheDocument();
+    const [post] = fetchCalls(fetchMock, 'POST', '/api/grocery');
+    expect(post.body).toEqual({ items: [{ name: 'Flour', amount: 200, unit: 'g', recipeId: 'r1' }] });
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: tr('grocery.viewList') }));
+    expect(router.push).toHaveBeenCalledWith('/grocery');
+  });
+
+  it('disables the shopping list action without ingredients', async () => {
+    setup(() => jsonResponse({ success: true, data: { ...recipe, ingredients: [] } }));
+    expect(await screen.findByRole('button', { name: tr('detail.toShoppingList') })).toBeDisabled();
+  });
+
+  it('plans the meal for today and links to the planner', async () => {
+    const { fetchMock, user } = setup();
+    await user.click(await screen.findByRole('button', { name: tr('detail.planMeal') }));
+    await user.click(await screen.findByRole('button', { name: tr('planner.addToPlan') }));
+
+    expect(await screen.findByText(tr('planner.added', { title: 'Pancakes' }))).toBeInTheDocument();
+    expect(fetchCalls(fetchMock, 'POST', '/api/meal-plans')[0].body).toEqual({
+      recipeId: 'r1',
+      date: isoDate(new Date()),
+    });
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: tr('planner.viewPlan') }));
+    expect(router.push).toHaveBeenCalledWith('/planner');
+  });
+
+  it('opens the share dialog', async () => {
+    const { user } = setup((url) =>
+      url.startsWith('/api/share') ? jsonResponse({ success: true, data: null }) : okRecipe()
+    );
+    await screen.findByRole('heading', { name: 'Pancakes' });
+    await user.click(screen.getByRole('button', { name: tr('share.action') }));
+    expect(await screen.findByRole('dialog', { name: tr('share.title') })).toBeInTheDocument();
+  });
+});

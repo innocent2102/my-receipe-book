@@ -30,6 +30,8 @@ export const sessionState: SessionState = { data: null, status: 'unauthenticated
 
 export const signIn = vi.fn();
 export const signOut = vi.fn();
+export const getSession = vi.fn(async (): Promise<unknown> => null);
+export const getProviders = vi.fn(async (): Promise<unknown> => null);
 
 export function signedIn(user: NonNullable<SessionState['data']>['user'] = { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com' }) {
   sessionState.data = { user, expires: '2999-01-01' };
@@ -45,4 +47,6 @@ export function resetNextMocks() {
   sessionState.status = 'unauthenticated';
   signIn.mockReset();
   signOut.mockReset();
+  getSession.mockReset().mockResolvedValue(null);
+  getProviders.mockReset().mockResolvedValue(null);
 }

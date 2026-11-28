@@ -21,7 +21,7 @@ afterEach(() => {
   sessionMock.mockReset();
 });
 
-const upload = (body: Uint8Array, type = 'image/png') =>
+const upload = (body: Uint8Array<ArrayBuffer>, type = 'image/png') =>
   new NextRequest('http://localhost/api/images', {
     method: 'POST',
     body,

@@ -10,6 +10,7 @@ vi.mock('next/navigation', async () => {
     usePathname: () => mocks.navigation.pathname,
     useSearchParams: () => mocks.navigation.searchParams,
     useParams: () => mocks.navigation.params,
+    useServerInsertedHTML: vi.fn(),
     redirect: vi.fn(),
     notFound: vi.fn(),
   };
@@ -21,6 +22,8 @@ vi.mock('next-auth/react', async () => {
     useSession: () => mocks.sessionState,
     signIn: mocks.signIn,
     signOut: mocks.signOut,
+    getSession: mocks.getSession,
+    getProviders: mocks.getProviders,
     SessionProvider: ({ children }: { children: unknown }) => children,
   };
 });
