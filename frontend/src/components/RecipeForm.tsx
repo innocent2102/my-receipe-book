@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import {
   Typography,
   TextField,
@@ -13,6 +13,8 @@ import {
   Alert,
   Autocomplete,
 } from '@mui/material';
+import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
+import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import AddIcon from '@mui/icons-material/Add';
 import CloseIcon from '@mui/icons-material/Close';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -83,6 +85,16 @@ export function RecipeForm({
   const [ingredients, setIngredients] = useState<Ingredient[]>(() =>
     (initialValues?.ingredients ?? []).map((ing) => ({ id: generateId(), ...ing }))
   );
+  const pendingIngredientFocus = useRef<{ button: HTMLButtonElement; actions: HTMLElement } | null>(null);
+  useLayoutEffect(() => {
+    const pending = pendingIngredientFocus.current;
+    if (!pending) return;
+    pendingIngredientFocus.current = null;
+    const { button, actions } = pending;
+    const target = button.disabled ? actions.querySelector<HTMLButtonElement>('button:not(:disabled)') : button;
+    target?.focus();
+  }, [ingredients]);
+
   const [instructions, setInstructions] = useState<InstructionItem[]>(() =>
     (initialValues?.instructions ?? []).map((text) => ({ id: generateId(), text }))
   );
@@ -113,6 +125,18 @@ export function RecipeForm({
 
   const removeIngredient = (id: string) => {
     setIngredients(ingredients.filter((ing) => ing.id !== id));
+  };
+
+  const moveIngredient = (index: number, offset: number, button: HTMLButtonElement) => {
+    const destination = index + offset;
+    if (destination < 0 || destination >= ingredients.length) return;
+
+    const actions = button.parentElement;
+    if (actions) pendingIngredientFocus.current = { button, actions };
+
+    const reordered = [...ingredients];
+    [reordered[index], reordered[destination]] = [reordered[destination], reordered[index]];
+    setIngredients(reordered);
   };
 
   const updateIngredient = (id: string, field: keyof Ingredient, value: string | number) => {
@@ -422,13 +446,17 @@ export function RecipeForm({
           </Box>
 
           <Stack spacing={2}>
-            {ingredients.map((ingredient) => (
+            {ingredients.map((ingredient, index) => (
               <Box
                 key={ingredient.id}
                 sx={{
-                  display: 'flex',
-                  gap: 2,
-                  alignItems: 'flex-start',
+                  display: 'grid',
+                  gridTemplateColumns: {
+                    xs: 'repeat(2, minmax(0, 1fr))',
+                    sm: 'minmax(0, 2fr) minmax(0, 110px) minmax(0, 1fr) auto',
+                  },
+                  gap: { xs: 1, sm: 2 },
+                  alignItems: 'center',
                   p: 2,
                   border: '1px solid',
                   borderColor: 'divider',
@@ -443,7 +471,7 @@ export function RecipeForm({
                   options={ingredientCatalog.options}
                   inputValue={ingredient.name}
                   value={ingredient.name}
-                  sx={{ flex: 2 }}
+                  sx={{ gridColumn: { xs: '1 / -1', sm: 'auto' } }}
                   onInputChange={(_event, newInputValue) =>
                     updateIngredient(ingredient.id, 'name', newInputValue)
                   }
@@ -497,23 +525,36 @@ export function RecipeForm({
                   onChange={(e) =>
                     updateIngredient(ingredient.id, 'amount', Number(e.target.value) || 0)
                   }
-                  sx={{ width: 110 }}
                   inputProps={{ step: 0.1 }}
                 />
                 <TextField
                   label={t('add.unit')}
                   value={ingredient.unit}
                   onChange={(e) => updateIngredient(ingredient.id, 'unit', e.target.value)}
-                  sx={{ flex: 1 }}
                   placeholder={t('add.unitPlaceholder')}
                 />
-                <IconButton
-                  color="error"
-                  onClick={() => removeIngredient(ingredient.id)}
-                  sx={{ mt: 1 }}
-                >
-                  <DeleteIcon />
-                </IconButton>
+                <Box sx={{ display: 'flex', justifyContent: 'flex-end', gridColumn: { xs: '1 / -1', sm: 'auto' } }}>
+                  <IconButton
+                    aria-label={t('add.moveIngredientUp', { number: index + 1 })}
+                    disabled={index === 0}
+                    onClick={(event) => moveIngredient(index, -1, event.currentTarget)}
+                  >
+                    <ArrowUpwardIcon />
+                  </IconButton>
+                  <IconButton
+                    aria-label={t('add.moveIngredientDown', { number: index + 1 })}
+                    disabled={index === ingredients.length - 1}
+                    onClick={(event) => moveIngredient(index, 1, event.currentTarget)}
+                  >
+                    <ArrowDownwardIcon />
+                  </IconButton>
+                  <IconButton
+                    color="error"
+                    onClick={() => removeIngredient(ingredient.id)}
+                  >
+                    <DeleteIcon />
+                  </IconButton>
+                </Box>
               </Box>
             ))}
           </Stack>

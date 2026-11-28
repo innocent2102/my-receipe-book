@@ -100,6 +100,45 @@ describe('RecipeForm', () => {
     });
   });
 
+  it('moves ingredient rows with their unsaved values and keeps keyboard focus', async () => {
+    const { user, onSubmit } = renderForm({
+      title: 'Soup',
+      ingredients: [
+        { name: 'Water', amount: 1, unit: 'l' },
+        { name: 'Salt', amount: 1, unit: 'g' },
+      ],
+      instructions: [],
+    });
+
+    const up = (number: number) => screen.getByRole('button', {
+      name: tr('add.moveIngredientUp', { number }),
+    });
+    const down = (number: number) => screen.getByRole('button', {
+      name: tr('add.moveIngredientDown', { number }),
+    });
+
+    expect(up(1)).toBeDisabled();
+    expect(down(2)).toBeDisabled();
+    const saltAmount = screen.getAllByRole('spinbutton', { name: tr('add.amount') })[1];
+    await user.clear(saltAmount);
+    await user.type(saltAmount, '4');
+
+    up(2).focus();
+    await user.keyboard('{Enter}');
+    expect(down(1)).toHaveFocus();
+    expect(screen.getAllByRole('combobox', { name: tr('add.ingredientName') })[0]).toHaveValue('Salt');
+
+    await user.click(down(1));
+    expect(up(2)).toHaveFocus();
+    await user.keyboard('{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(submittedValues(onSubmit).ingredients).toEqual([
+      { name: 'Salt', amount: 4, unit: 'g' },
+      { name: 'Water', amount: 1, unit: 'l' },
+    ]);
+  });
+
   it('prepends new ingredient rows, appends steps and removes rows', async () => {
     const { user, onSubmit } = renderForm({
       title: 'T',
