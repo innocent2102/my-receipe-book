@@ -1,6 +1,8 @@
 'use client';
 
-import { Box, ButtonBase, Chip, Link, Paper, Stack, Typography, alpha } from '@mui/material';
+import { Box, ButtonBase, Chip, IconButton, Link, Paper, Stack, Typography, alpha } from '@mui/material';
+import AddIcon from '@mui/icons-material/Add';
+import RemoveIcon from '@mui/icons-material/Remove';
 import CheckIcon from '@mui/icons-material/Check';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked';
@@ -42,9 +44,15 @@ const sectionTitleSx = { fontWeight: 700, mb: 0.5 } as const;
  * ingredients and steps is a cooking aid only, kept in local state.
  */
 export function RecipeView({ recipe, actions }: { recipe: RecipeViewData; actions?: ReactNode }) {
-  const { t, tPlural } = useTranslation();
+  const { locale, t, tPlural } = useTranslation();
   const [readyIngredients, setReadyIngredients] = useState<Set<number>>(new Set());
   const [doneSteps, setDoneSteps] = useState<Set<number>>(new Set());
+  const [selectedServings, setSelectedServings] = useState<number | null>(null);
+  const baseServings = recipe.servings;
+
+  useEffect(() => {
+    setSelectedServings(null);
+  }, [recipe.id, baseServings]);
 
   useEffect(() => {
     setReadyIngredients(new Set());
@@ -64,6 +72,16 @@ export function RecipeView({ recipe, actions }: { recipe: RecipeViewData; action
       ? (recipe.prepTime ?? 0) + (recipe.cookTime ?? 0)
       : null;
   const ingredients = recipe.ingredients ?? [];
+  const canScale = baseServings != null && Number.isSafeInteger(baseServings) && baseServings > 0;
+  const servingCount = canScale ? selectedServings ?? baseServings : null;
+  const scale = servingCount != null && baseServings != null ? servingCount / baseServings : 1;
+  const amountFormat = new Intl.NumberFormat(locale, { maximumSignificantDigits: 8, useGrouping: false });
+  const changeServings = (offset: number) => {
+    if (baseServings == null) return;
+    setSelectedServings((selected) =>
+      Math.max(1, Math.min(Number.MAX_SAFE_INTEGER, (selected ?? baseServings) + offset))
+    );
+  };
   const instructionSteps = (recipe.instructions ?? []).filter((step) => step.trim() !== '');
   const videoEmbedUrl = recipe.videoUrl ? youTubeEmbedUrl(recipe.videoUrl) : null;
   const hasImage = isDisplayableImageUrl(recipe.imageUrl);
@@ -78,7 +96,7 @@ export function RecipeView({ recipe, actions }: { recipe: RecipeViewData; action
     totalTime != null
       ? { key: 'total', icon: <ScheduleIcon />, label: t('detail.stat.total'), value: t('detail.minutes', { minutes: totalTime }) }
       : null,
-    recipe.servings != null
+    recipe.servings != null && (!canScale || ingredients.length === 0)
       ? { key: 'servings', icon: <RestaurantIcon />, label: t('detail.stat.servings'), value: String(recipe.servings) }
       : null,
   ].filter((stat): stat is NonNullable<typeof stat> => stat !== null);
@@ -184,68 +202,98 @@ export function RecipeView({ recipe, actions }: { recipe: RecipeViewData; action
       ) : null}
 
       <Box>
-        <Typography variant="h6" component="h2" sx={sectionTitleSx}>
-          {t('detail.ingredients')}
-        </Typography>
-        {ingredients.length > 0 ? (
-          <>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-              {tPlural('detail.ingredientCount', ingredients.length, { count: ingredients.length })}
+        <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap gap={1} sx={{ mb: 1.5 }}>
+          <Box>
+            <Typography variant="h6" component="h2" sx={sectionTitleSx}>
+              {t('detail.ingredients')}
             </Typography>
-            <Paper sx={{ overflow: 'hidden' }}>
-              {ingredients.map((ing, index) => {
-                const ready = readyIngredients.has(index);
-                const amount = [ing.amount || '', ing.unit || '']
-                  .map((part) => String(part).trim())
-                  .filter((part) => part !== '')
-                  .join(' ');
-                return (
-                  <ButtonBase
-                    key={ing.id ?? `${ing.name}-${index}`}
-                    role="checkbox"
-                    aria-checked={ready}
-                    aria-label={t('detail.ingredientTickAria', { name: ing.name })}
-                    onClick={() => toggle(setReadyIngredients, index)}
+            {ingredients.length > 0 ? (
+              <Typography variant="body2" color="text.secondary">
+                {tPlural('detail.ingredientCount', ingredients.length, { count: ingredients.length })}
+              </Typography>
+            ) : null}
+          </Box>
+          {servingCount != null && ingredients.length > 0 ? (
+            <Paper
+              role="group"
+              aria-label={t('detail.stat.servings')}
+              sx={{ display: 'flex', alignItems: 'center', gap: 1, borderRadius: 6, p: 0.5 }}
+            >
+              <IconButton
+                aria-label={t('detail.decreaseServings')}
+                disabled={servingCount <= 1}
+                onClick={() => changeServings(-1)}
+              >
+                <RemoveIcon />
+              </IconButton>
+              <Typography component="output" variant="body2" sx={{ fontWeight: 700 }}>
+                {tPlural('detail.servingCount', servingCount, { count: servingCount.toLocaleString(locale) })}
+              </Typography>
+              <IconButton
+                aria-label={t('detail.increaseServings')}
+                disabled={servingCount >= Number.MAX_SAFE_INTEGER}
+                onClick={() => changeServings(1)}
+              >
+                <AddIcon />
+              </IconButton>
+            </Paper>
+          ) : null}
+        </Stack>
+        {ingredients.length > 0 ? (
+          <Paper sx={{ overflow: 'hidden' }}>
+            {ingredients.map((ing, index) => {
+              const ready = readyIngredients.has(index);
+              const quantity = ing.amount ? amountFormat.format(ing.amount * scale) : '';
+              const amount = [quantity, ing.unit || '']
+                .map((part) => String(part).trim())
+                .filter((part) => part !== '')
+                .join(' ');
+              return (
+                <ButtonBase
+                  key={ing.id ?? `${ing.name}-${index}`}
+                  role="checkbox"
+                  aria-checked={ready}
+                  aria-label={t('detail.ingredientTickAria', { name: ing.name })}
+                  onClick={() => toggle(setReadyIngredients, index)}
+                  sx={{
+                    width: '100%',
+                    justifyContent: 'flex-start',
+                    textAlign: 'left',
+                    gap: 1.5,
+                    px: 2,
+                    py: 1.5,
+                    borderTop: index === 0 ? 0 : 1,
+                    borderColor: 'divider',
+                  }}
+                >
+                  {ready ? (
+                    <CheckCircleIcon color="secondary" />
+                  ) : (
+                    <RadioButtonUncheckedIcon sx={{ color: 'text.disabled' }} />
+                  )}
+                  <Typography
                     sx={{
-                      width: '100%',
-                      justifyContent: 'flex-start',
-                      textAlign: 'left',
-                      gap: 1.5,
-                      px: 2,
-                      py: 1.5,
-                      borderTop: index === 0 ? 0 : 1,
-                      borderColor: 'divider',
+                      flex: 1,
+                      minWidth: 0,
+                      fontWeight: 500,
+                      textDecoration: ready ? 'line-through' : 'none',
+                      color: ready ? 'text.secondary' : 'text.primary',
                     }}
                   >
-                    {ready ? (
-                      <CheckCircleIcon color="secondary" />
-                    ) : (
-                      <RadioButtonUncheckedIcon sx={{ color: 'text.disabled' }} />
-                    )}
+                    {ing.name}
+                  </Typography>
+                  {amount ? (
                     <Typography
-                      sx={{
-                        flex: 1,
-                        minWidth: 0,
-                        fontWeight: 500,
-                        textDecoration: ready ? 'line-through' : 'none',
-                        color: ready ? 'text.secondary' : 'text.primary',
-                      }}
+                      variant="body2"
+                      sx={{ color: 'warning.main', fontWeight: 600, whiteSpace: 'nowrap' }}
                     >
-                      {ing.name}
+                      {amount}
                     </Typography>
-                    {amount ? (
-                      <Typography
-                        variant="body2"
-                        sx={{ color: 'warning.main', fontWeight: 600, whiteSpace: 'nowrap' }}
-                      >
-                        {amount}
-                      </Typography>
-                    ) : null}
-                  </ButtonBase>
-                );
-              })}
-            </Paper>
-          </>
+                  ) : null}
+                </ButtonBase>
+              );
+            })}
+          </Paper>
         ) : (
           <Typography variant="body2" color="text.secondary">
             {t('detail.noIngredients')}
