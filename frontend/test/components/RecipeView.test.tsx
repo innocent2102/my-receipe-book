@@ -32,7 +32,7 @@ describe('RecipeView', () => {
     expect(screen.getByText(tr('detail.minutes', { minutes: 10 }))).toBeInTheDocument();
     expect(screen.getByText(tr('detail.minutes', { minutes: 25 }))).toBeInTheDocument();
     expect(screen.getByText(tr('detail.minutes', { minutes: 35 }))).toBeInTheDocument();
-    expect(screen.getByText('4')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('4 servings');
     expect(screen.getByText('#soup')).toBeInTheDocument();
     expect(screen.getByText('#vegan')).toBeInTheDocument();
     expect(screen.getByTitle(tr('detail.video'))).toHaveAttribute(
@@ -57,6 +57,40 @@ describe('RecipeView', () => {
       expect.stringContaining('Chop'),
       expect.stringContaining('Boil'),
     ]);
+  });
+
+  it('scales quantities from the saved yield and leaves unmeasured ingredients as written', async () => {
+    const user = userEvent.setup();
+    const scalableRecipe = {
+      ...recipe,
+      ingredients: [...recipe.ingredients!, { name: 'Pepper', amount: 0, unit: 'to taste' }],
+    };
+    const { rerender } = renderWithProviders(<RecipeView recipe={scalableRecipe} />);
+    const increase = screen.getByRole('button', { name: tr('detail.increaseServings') });
+    const decrease = screen.getByRole('button', { name: tr('detail.decreaseServings') });
+
+    await user.click(increase);
+    expect(screen.getByRole('status')).toHaveTextContent('5 servings');
+    expect(screen.getByText('625 g')).toBeInTheDocument();
+    expect(screen.getByText('to taste')).toBeInTheDocument();
+
+    await user.click(decrease);
+    expect(screen.getByText('500 g')).toBeInTheDocument();
+    for (let count = 4; count > 1; count--) await user.click(decrease);
+    expect(screen.getByRole('status')).toHaveTextContent('1 serving');
+    expect(screen.getByText('125 g')).toBeInTheDocument();
+    expect(decrease).toBeDisabled();
+
+    rerender(<RecipeView recipe={{ ...scalableRecipe, id: 'r2', servings: 3 }} />);
+    expect(screen.getByRole('status')).toHaveTextContent('3 servings');
+    await user.click(increase);
+    expect(screen.getByText('666.66667 g')).toBeInTheDocument();
+  });
+
+  it('shows the original quantities when the recipe has no usable serving count', () => {
+    renderWithProviders(<RecipeView recipe={{ ...recipe, servings: undefined }} />);
+    expect(screen.queryByRole('button', { name: tr('detail.increaseServings') })).toBeNull();
+    expect(screen.getByText('500 g')).toBeInTheDocument();
   });
 
   it('ticks ingredients and steps on and off', async () => {

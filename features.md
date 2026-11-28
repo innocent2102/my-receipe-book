@@ -34,10 +34,13 @@ implementation so the list is easy to keep up to date.
 - **Search** across title, description, ingredient names and tags. Multiple words narrow the
   results (all terms must match), with a live result count, a clear button and a dedicated
   "no matching recipes" state.
-- **Recipe detail view** with a hero photo, stat tiles (prep, cook, total time, servings), large
+- **Recipe detail view** with a hero photo, stat tiles (prep, cook, total time), large
   "Add to shopping list" and "Plan meal" buttons, and share / edit / export in the header
   (`frontend/src/app/recipes/[id]/page.tsx`, `frontend/src/components/RecipeView.tsx`). Sections
   with no content are hidden rather than showing an empty placeholder.
+- **Adjust servings while cooking** — for recipes with a saved serving count, use the plus and
+  minus buttons in the ingredients section to scale quantities in the recipe detail and shared
+  view. The selection is local to the view (`frontend/src/components/RecipeView.tsx`).
 - **Cooking checklists** — tap ingredients to tick them off as they are ready and mark numbered
   steps as done. This is a cooking aid only, kept in the page state and reset when you open
   another recipe; it also works on shared links.
