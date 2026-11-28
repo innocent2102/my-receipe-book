@@ -1,0 +1,95 @@
+import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import { RecipeCards, ingredientNames, type RecipeSummary } from '@/components/RecipeCards';
+import { RecipeThumbnail } from '@/components/RecipeThumbnail';
+import { renderWithProviders, tr } from '../utils/render';
+
+const recipes: RecipeSummary[] = [
+  {
+    id: 'r1',
+    title: 'Pancakes',
+    description: 'Fluffy',
+    ingredients: [{ name: ' Flour ' }, { name: '' }, { name: 'Milk' }, {}],
+    prepTime: 5,
+    cookTime: 10,
+    servings: 2,
+    tags: ['breakfast', 'sweet', 'quick', 'fourth'],
+  },
+  {
+    id: 'r2',
+    title: 'Salad',
+    imageUrl: 'https://example.com/salad.jpg',
+    tags: ['fresh'],
+    servings: 1,
+  },
+];
+
+describe('ingredientNames', () => {
+  it('joins trimmed non-empty names', () => {
+    expect(ingredientNames(recipes[0])).toBe('Flour, Milk');
+    expect(ingredientNames({ id: 'x', title: 'x' })).toBe('');
+  });
+});
+
+describe('RecipeCards', () => {
+  it('renders one card per recipe with its details', () => {
+    renderWithProviders(
+      <RecipeCards recipes={recipes} onOpen={vi.fn()} renderActions={(r) => <button>{`Delete ${r.title}`}</button>} />
+    );
+
+    expect(screen.getAllByRole('article')).toHaveLength(2);
+    expect(screen.getByRole('heading', { name: 'Pancakes' })).toBeInTheDocument();
+    expect(screen.getByText('Fluffy')).toBeInTheDocument();
+    expect(screen.getByText('Flour, Milk')).toBeInTheDocument();
+    expect(screen.getByText(tr('recipes.chip.time', { minutes: 15 }))).toBeInTheDocument();
+    expect(screen.getByText(tr('recipes.chip.portions', { count: 2 }))).toBeInTheDocument();
+    expect(screen.getByText('quick')).toBeInTheDocument();
+    expect(screen.queryByText('fourth')).toBeNull();
+    expect(screen.getByRole('img', { name: 'Salad' })).toHaveAttribute('src', recipes[1].imageUrl);
+    expect(screen.getByText('fresh')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete Salad' })).toBeInTheDocument();
+  });
+
+  it('describes prep and cook time in the time chip title', () => {
+    renderWithProviders(<RecipeCards recipes={[recipes[0]]} onOpen={vi.fn()} renderActions={() => null} />);
+    expect(
+      screen.getByTitle(
+        `${tr('recipes.chip.prep', { minutes: 5 })} · ${tr('recipes.chip.cook', { minutes: 10 })}`
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('opens a recipe when its card is clicked, but not from its actions', async () => {
+    const user = userEvent.setup();
+    const onOpen = vi.fn();
+    const onAction = vi.fn();
+    renderWithProviders(
+      <RecipeCards
+        recipes={recipes}
+        onOpen={onOpen}
+        renderActions={(r) => <button onClick={() => onAction(r.id)}>{`Act ${r.id}`}</button>}
+      />
+    );
+
+    await user.click(screen.getByRole('heading', { name: 'Salad' }));
+    expect(onOpen).toHaveBeenCalledWith(recipes[1]);
+
+    await user.click(screen.getByRole('button', { name: 'Act r1' }));
+    expect(onAction).toHaveBeenCalledWith('r1');
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('RecipeThumbnail', () => {
+  it('shows the photo for a displayable url', () => {
+    renderWithProviders(<RecipeThumbnail imageUrl="/api/images/1" alt="Soup" />);
+    expect(screen.getByRole('img', { name: 'Soup' })).toHaveAttribute('src', '/api/images/1');
+  });
+
+  it.each([undefined, '', 'javascript:alert(1)', 'not a url'])('falls back to a placeholder for %s', (url) => {
+    const { container } = renderWithProviders(<RecipeThumbnail imageUrl={url} alt="Soup" />);
+    expect(screen.queryByRole('img', { name: 'Soup' })).toBeNull();
+    expect(container.querySelector('svg[data-testid="RestaurantIcon"]')).not.toBeNull();
+  });
+});

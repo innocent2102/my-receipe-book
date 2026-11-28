@@ -1,0 +1,107 @@
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { RecipeView, type RecipeViewData } from '@/components/RecipeView';
+import { renderWithProviders, tr } from '../utils/render';
+
+const recipe: RecipeViewData = {
+  id: 'r1',
+  title: 'Tomato soup',
+  description: 'Warm and red',
+  ingredients: [
+    { id: 'i1', name: 'Tomatoes', amount: 500, unit: 'g' },
+    { name: 'Salt', amount: 0, unit: '' },
+  ],
+  instructions: ['Chop', '  ', 'Boil'],
+  prepTime: 10,
+  cookTime: 25,
+  servings: 4,
+  tags: ['soup', 'vegan'],
+  videoUrl: 'https://youtu.be/dQw4w9WgXcQ',
+  sourceUrl: 'https://example.com/soup',
+  imageUrl: 'https://example.com/soup.jpg',
+};
+
+describe('RecipeView', () => {
+  it('renders the title, description, photo, stats, tags, video and source', () => {
+    renderWithProviders(<RecipeView recipe={recipe} actions={<button>Act</button>} />);
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Tomato soup' })).toBeInTheDocument();
+    expect(screen.getByText('Warm and red')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Tomato soup' })).toHaveAttribute('src', recipe.imageUrl);
+    expect(screen.getByText(tr('detail.minutes', { minutes: 10 }))).toBeInTheDocument();
+    expect(screen.getByText(tr('detail.minutes', { minutes: 25 }))).toBeInTheDocument();
+    expect(screen.getByText(tr('detail.minutes', { minutes: 35 }))).toBeInTheDocument();
+    expect(screen.getByText('4')).toBeInTheDocument();
+    expect(screen.getByText('#soup')).toBeInTheDocument();
+    expect(screen.getByText('#vegan')).toBeInTheDocument();
+    expect(screen.getByTitle(tr('detail.video'))).toHaveAttribute(
+      'src',
+      'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ'
+    );
+    expect(screen.getByRole('link', { name: recipe.sourceUrl })).toHaveAttribute('target', '_blank');
+    expect(screen.getByRole('button', { name: 'Act' })).toBeInTheDocument();
+  });
+
+  it('lists ingredients with amounts and skips blank steps', () => {
+    renderWithProviders(<RecipeView recipe={recipe} />);
+
+    expect(screen.getByText(tr('detail.ingredientCount.other', { count: 2 }))).toBeInTheDocument();
+    expect(screen.getByText('500 g')).toBeInTheDocument();
+    const salt = screen.getByRole('checkbox', { name: tr('detail.ingredientTickAria', { name: 'Salt' }) });
+    expect(within(salt).queryByText(/\d/)).toBeNull();
+
+    expect(screen.getByText(tr('detail.stepCount.other', { count: 2 }))).toBeInTheDocument();
+    const steps = screen.getAllByRole('listitem');
+    expect(steps.map((step) => step.textContent)).toEqual([
+      expect.stringContaining('Chop'),
+      expect.stringContaining('Boil'),
+    ]);
+  });
+
+  it('ticks ingredients and steps on and off', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<RecipeView recipe={recipe} />);
+
+    const tomatoes = screen.getByRole('checkbox', {
+      name: tr('detail.ingredientTickAria', { name: 'Tomatoes' }),
+    });
+    expect(tomatoes).toHaveAttribute('aria-checked', 'false');
+    await user.click(tomatoes);
+    expect(tomatoes).toHaveAttribute('aria-checked', 'true');
+    await user.click(tomatoes);
+    expect(tomatoes).toHaveAttribute('aria-checked', 'false');
+
+    const step2 = screen.getByRole('checkbox', { name: tr('detail.stepDoneAria', { number: 2 }) });
+    await user.click(step2);
+    expect(step2).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('checkbox', { name: tr('detail.stepDoneAria', { number: 1 }) })).toHaveAttribute(
+      'aria-checked',
+      'false'
+    );
+  });
+
+  it('resets ticked items when another recipe is shown', async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderWithProviders(<RecipeView recipe={recipe} />);
+    const name = tr('detail.ingredientTickAria', { name: 'Tomatoes' });
+    await user.click(screen.getByRole('checkbox', { name }));
+    rerender(<RecipeView recipe={{ ...recipe, id: 'r2' }} />);
+    expect(screen.getByRole('checkbox', { name })).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('hides empty sections for a minimal recipe', () => {
+    renderWithProviders(<RecipeView recipe={{ id: 'x', title: 'Bare', imageUrl: 'javascript:alert(1)' }} />);
+    expect(screen.getByText(tr('detail.noIngredients'))).toBeInTheDocument();
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.queryByText(tr('detail.instructions'))).toBeNull();
+    expect(screen.queryByTitle(tr('detail.video'))).toBeNull();
+    expect(screen.queryByText(tr('detail.stat.total'))).toBeNull();
+  });
+
+  it('shows the total time when only one of the times is known', () => {
+    renderWithProviders(<RecipeView recipe={{ id: 'x', title: 'Quick', cookTime: 5 }} />);
+    expect(screen.getAllByText(tr('detail.minutes', { minutes: 5 }))).toHaveLength(2);
+    expect(screen.queryByText(tr('detail.stat.prep'))).toBeNull();
+  });
+});
