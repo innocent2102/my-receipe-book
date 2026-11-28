@@ -86,6 +86,19 @@ npm run build:frontend
 npm run build:backend
 ```
 
+### Testing
+
+Unit tests use [Vitest](https://vitest.dev). Backend tests (`backend/test/`) run the routers with
+supertest against a temporary SQLite database; frontend tests (`frontend/test/`) use jsdom and
+React Testing Library.
+
+```bash
+npm test                # backend + frontend
+npm run test:backend
+npm run test:frontend
+npm run test:coverage --workspace=backend   # or --workspace=frontend
+```
+
 ## Project Structure
 
 ```

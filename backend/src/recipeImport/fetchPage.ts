@@ -37,6 +37,12 @@ function ipv6IsPrivate(ip: string): boolean {
   // IPv4-mapped addresses such as ::ffff:127.0.0.1
   const mapped = addr.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
   if (mapped) return ipv4IsPrivate(mapped[1]);
+  // The URL parser rewrites [::ffff:127.0.0.1] as [::ffff:7f00:1].
+  const mappedHex = addr.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (mappedHex) {
+    const [high, low] = [mappedHex[1], mappedHex[2]].map((part) => parseInt(part, 16));
+    return ipv4IsPrivate(`${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`);
+  }
   return false;
 }
 

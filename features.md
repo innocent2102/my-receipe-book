@@ -257,3 +257,5 @@ The matching Next.js proxy routes live in `frontend/src/app/api/`.
 - **Input validation and normalization** on every write, with parameterized statements
   throughout.
 - **Shared types** between frontend and backend (`shared/src/types`).
+- **Automated tests** — Vitest unit and API tests (`backend/test/`, `frontend/test/`), run with
+  `npm test` from the repository root.
