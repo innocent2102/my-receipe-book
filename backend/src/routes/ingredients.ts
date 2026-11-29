@@ -7,6 +7,7 @@ import {
   listIngredientNames,
   rememberIngredientNames,
 } from '../ingredientCatalog.js';
+import { reportError } from '../logging/index.js';
 
 const router = Router();
 
@@ -25,7 +26,7 @@ router.get('/', (req, res) => {
   try {
     return res.json({ success: true, data: listIngredientNames(db, userId, query) });
   } catch (e) {
-    console.error('Failed to list ingredients:', e);
+    reportError(e, 'Failed to list ingredients');
     return res.status(500).json({ success: false, error: 'Failed to list ingredients' });
   }
 });
@@ -50,7 +51,7 @@ router.post('/', (req, res) => {
   try {
     rememberIngredientNames(db, userId, [name]);
   } catch (e) {
-    console.error('Failed to save ingredient:', e);
+    reportError(e, 'Failed to save ingredient');
     return res.status(500).json({ success: false, error: 'Failed to save ingredient' });
   }
 
@@ -79,7 +80,7 @@ router.delete('/', (req, res) => {
       return res.status(404).json({ success: false, error: 'Ingredient not found' });
     }
   } catch (e) {
-    console.error('Failed to remove ingredient:', e);
+    reportError(e, 'Failed to remove ingredient');
     return res.status(500).json({ success: false, error: 'Failed to remove ingredient' });
   }
 

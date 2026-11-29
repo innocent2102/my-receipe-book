@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { extractRecipeDraft, noRecipeFound } from '../src/recipeImport/extract.js';
+import {
+  analyzeRecipePage,
+  assessDraft,
+  extractRecipeDraft,
+  noRecipeFound,
+} from '../src/recipeImport/extract.js';
 import { ImportError } from '../src/recipeImport/fetchPage.js';
 
 const SOURCE = 'https://example.com/recipes/pancakes';
@@ -418,5 +423,115 @@ describe('noRecipeFound', () => {
     const error = noRecipeFound();
     expect(error).toBeInstanceOf(ImportError);
     expect(error).toMatchObject({ status: 422, code: 'no_recipe_found', name: 'ImportError' });
+  });
+});
+
+describe('analyzeRecipePage - diagnostics', () => {
+  const reasons = (page: string) =>
+    analyzeRecipePage(page, SOURCE).attempts.map(({ method, reason }) => [method, reason]);
+
+  it('says why the JSON-LD recipe was unusable before falling back', () => {
+    const analysis = analyzeRecipePage(
+      html(
+        ld(recipe({ name: '', recipeIngredient: [] })),
+        '<div itemscope itemtype="https://schema.org/Recipe"><span itemprop="name">Soup</span>',
+        '<span itemprop="recipeIngredient">1 l water</span></div>'
+      ),
+      SOURCE
+    );
+
+    expect(analysis.method).toBe('microdata');
+    expect(analysis.draft?.title).toBe('Soup');
+    expect(analysis.attempts).toEqual([
+      {
+        method: 'json-ld',
+        outcome: 'rejected',
+        reason: 'missing_title',
+        details: { fields: ['@type', 'name', 'recipeIngredient'] },
+      },
+      { method: 'microdata', outcome: 'succeeded' },
+    ]);
+  });
+
+  it('reports a recipe without ingredients or steps', () => {
+    expect(reasons(html(ld(recipe({ recipeIngredient: [] }))))[0]).toEqual([
+      'json-ld',
+      'no_ingredients_or_instructions',
+    ]);
+    expect(analyzeRecipePage(html(ld(recipe({ recipeIngredient: [] }))), SOURCE).attempts[0].details).toEqual({
+      title: 'Pancakes',
+      ingredientLines: 0,
+      instructions: 0,
+    });
+  });
+
+  it('reports a microdata recipe without a name', () => {
+    const page = html('<div itemscope itemtype="https://schema.org/Recipe"><span itemprop="recipeIngredient">1 egg</span></div>');
+    expect(analyzeRecipePage(page, SOURCE).attempts[1]).toEqual({
+      method: 'microdata',
+      outcome: 'rejected',
+      reason: 'missing_title',
+      details: { fields: ['recipeIngredient'] },
+    });
+  });
+
+  it('describes the page and where the image came from', () => {
+    const analysis = analyzeRecipePage(
+      `<html lang="en-GB"><head><title> Best &amp; easy </title></head><body>${ld(recipe({ image: '/p.jpg' }))}</body></html>`,
+      SOURCE
+    );
+    expect(analysis.imageSource).toBe('structured');
+    expect(analysis.page).toEqual({
+      htmlBytes: expect.any(Number),
+      title: 'Best & easy',
+      lang: 'en-GB',
+      jsonLdBlocks: 1,
+      invalidJsonLdBlocks: 0,
+      schemaTypes: ['Recipe'],
+      hasOpenGraphImage: false,
+    });
+  });
+
+  it('caps the number of schema types it lists', () => {
+    const types = Array.from({ length: 30 }, (_, i) => ({ '@type': `Type${i}` }));
+    expect(analyzeRecipePage(html(ld(types)), SOURCE).page.schemaTypes).toHaveLength(20);
+  });
+});
+
+describe('assessDraft', () => {
+  it('lists missing fields and ingredients the parser could not quantify', () => {
+    expect(
+      assessDraft({
+        title: 'Salad',
+        ingredients: [
+          { name: 'lettuce', amount: 1, unit: '' },
+          { name: 'olive oil to taste', amount: 0, unit: '' },
+        ],
+        instructions: [],
+        sourceUrl: SOURCE,
+      })
+    ).toEqual({
+      ingredientCount: 2,
+      instructionCount: 0,
+      ingredientsWithoutQuantity: 1,
+      ingredientsWithoutQuantitySample: ['olive oil to taste'],
+      missingFields: ['description', 'time', 'servings', 'imageUrl', 'tags', 'instructions'],
+    });
+  });
+
+  it('reports nothing missing for a complete draft', () => {
+    expect(
+      assessDraft({
+        title: 'Full',
+        description: 'd',
+        ingredients: [{ name: 'egg', amount: 2, unit: '' }],
+        instructions: ['Cook'],
+        cookTime: 5,
+        servings: 1,
+        imageUrl: 'https://example.com/i.jpg',
+        tags: ['quick'],
+        sourceUrl: SOURCE,
+      }).missingFields
+    ).toEqual([]);
   });
 });

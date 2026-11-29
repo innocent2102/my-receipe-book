@@ -4,6 +4,7 @@ import { getServerSession } from 'next-auth';
 import * as recipes from '@/app/api/recipes/route';
 import * as fromUrl from '@/app/api/recipes/from-url/route';
 import * as bulkImport from '@/app/api/recipes/import/route';
+import * as bulkDelete from '@/app/api/recipes/bulk-delete/route';
 import {
   BACKEND,
   backendReplies,
@@ -39,6 +40,7 @@ describe('unauthenticated access', () => {
     ['DELETE', () => recipes.DELETE(request('/api/recipes?id=1', { method: 'DELETE' }))],
     ['from-url', () => fromUrl.POST(jsonRequest('/api/recipes/from-url', 'POST', {}))],
     ['import', () => bulkImport.POST(jsonRequest('/api/recipes/import', 'POST', {}))],
+    ['bulk-delete', () => bulkDelete.POST(jsonRequest('/api/recipes/bulk-delete', 'POST', {}))],
   ])('%s returns 401 without a session user id', async (_name, call) => {
     sessionMock.mockResolvedValue({ user: {} });
     const res = await call();
@@ -165,5 +167,33 @@ describe('/api/recipes/import', () => {
     );
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ success: false, error: 'That file is not valid JSON.' });
+  });
+});
+
+describe('/api/recipes/bulk-delete', () => {
+  it('forwards the selected ids and relays the backend status', async () => {
+    backendReplies(fetchMock, { success: true, data: { deleted: ['a'], notFound: ['b'] } });
+    const res = await bulkDelete.POST(jsonRequest('/api/recipes/bulk-delete', 'POST', { ids: ['a', 'b'] }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true, data: { deleted: ['a'], notFound: ['b'] } });
+    expect(lastForward(fetchMock)).toMatchObject({
+      url: `${BACKEND}/api/recipes/bulk-delete`,
+      method: 'POST',
+      headers: { ...proxyHeaders(), 'Content-Type': 'application/json' },
+      body: { ids: ['a', 'b'] },
+    });
+
+    backendReplies(fetchMock, { success: false, error: 'No recipes selected' }, 400);
+    const rejected = await bulkDelete.POST(jsonRequest('/api/recipes/bulk-delete', 'POST', { ids: [] }));
+    expect(rejected.status).toBe(400);
+  });
+
+  it('rejects a body that is not JSON', async () => {
+    const res = await bulkDelete.POST(
+      request('/api/recipes/bulk-delete', { method: 'POST', body: 'nope' })
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ success: false, error: 'Invalid request body' });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

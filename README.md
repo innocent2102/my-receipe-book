@@ -16,8 +16,9 @@ This project is organized as a monorepo with the following workspaces:
 
 ### Prerequisites
 
-- Node.js >= 20.18.1 (required by `cheerio`/`undici`, which the recipe importer uses; the
-  repo pins Node 22 through `.nvmrc` so deployments pick the same runtime)
+- Node.js `^22.22.2 || ^24.15.0 || >=26.0.0` (required by `jsdom`, which the recipe importer's
+  AI fallback uses to read pages; the repo pins Node 22 through `.nvmrc` so deployments pick the
+  same runtime)
 - npm >= 9.0.0
 
 ### Installation
@@ -98,6 +99,33 @@ variables on Railway in production):
 
 Traces are sampled at 100% locally and 10% in production. The release is taken from
 `SENTRY_RELEASE` or Railway's `RAILWAY_GIT_COMMIT_SHA`.
+
+### Logging
+
+The backend logs structured JSON with [Pino](https://getpino.io) through `backend/src/logging/`
+(`logger` for entries, `reportError` for unexpected errors). Set `LOG_LEVEL`
+(`debug`, `info` — default, `warn`, `error`, `silent`). Locally the output is pretty-printed; in
+production it is one JSON object per line, and with a Sentry DSN set the entries also appear in
+Sentry → Logs. Recipe URL imports log `recipe_import.succeeded`, `recipe_import.failed` and
+`recipe_import.ai_fallback` with the details needed to see why a page could not be imported —
+search for those messages to improve the import layer.
+
+### AI fallback for recipe import (OpenAI)
+
+When a page has no usable schema.org recipe (no markup, broken JSON-LD, or no ingredients or
+steps), the backend can ask OpenAI to read it. It is off until a key is set in `backend/.env`
+(or the service environment):
+
+| Variable | Purpose |
+| --- | --- |
+| `OPENAI_API_KEY` | Enables the AI fallback. Create one at https://platform.openai.com/api-keys — keep it secret. |
+| `OPENAI_MODEL` | Optional, default `gpt-6-luna` (cheap, supports images for future cookbook photos). |
+| `OPENAI_TIMEOUT_MS` | Optional, default `45000`. |
+| `RECIPE_IMPORT_AI` | Set to `off` to disable the fallback without removing the key. |
+
+Only the readable text of the page (extracted with Mozilla Readability, max 20,000 characters)
+is sent, with `store: false`. Each AI import logs the model and token usage in
+`recipe_import.ai_fallback`.
 
 ### Testing
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { Box, ButtonBase, Card, Chip, Stack, Typography } from '@mui/material';
+import { Box, ButtonBase, Card, Checkbox, Chip, Stack, Typography } from '@mui/material';
 import ScheduleIcon from '@mui/icons-material/Schedule';
 import PeopleOutlineIcon from '@mui/icons-material/PeopleOutline';
 import KitchenOutlinedIcon from '@mui/icons-material/KitchenOutlined';
@@ -45,10 +45,13 @@ type Props = {
   recipes: RecipeSummary[];
   onOpen: (recipe: RecipeSummary) => void;
   renderActions: (recipe: RecipeSummary) => ReactNode;
+  /** When set, the grid is in selection mode: clicking a card toggles it instead of opening it. */
+  onToggleSelect?: (recipe: RecipeSummary) => void;
+  selectedIds?: ReadonlySet<string>;
 };
 
 /** Shared recipe card grid, used by both the recipe list and the planned list. */
-export function RecipeCards({ recipes, onOpen, renderActions }: Props) {
+export function RecipeCards({ recipes, onOpen, renderActions, onToggleSelect, selectedIds }: Props) {
   return (
     <Box
       sx={{
@@ -63,7 +66,12 @@ export function RecipeCards({ recipes, onOpen, renderActions }: Props) {
           key={recipe.id}
           recipe={recipe}
           onOpen={() => onOpen(recipe)}
-          actions={renderActions(recipe)}
+          actions={onToggleSelect ? null : renderActions(recipe)}
+          selection={
+            onToggleSelect
+              ? { selected: selectedIds?.has(recipe.id) ?? false, onToggle: () => onToggleSelect(recipe) }
+              : undefined
+          }
         />
       ))}
     </Box>
@@ -74,10 +82,12 @@ function RecipeCard({
   recipe,
   onOpen,
   actions,
+  selection,
 }: {
   recipe: RecipeSummary;
   onOpen: () => void;
   actions: ReactNode;
+  selection?: { selected: boolean; onToggle: () => void };
 }) {
   const { t } = useTranslation();
   const minutes = totalMinutes(recipe);
@@ -114,9 +124,37 @@ function RecipeCard({
   );
 
   return (
-    <Card component="article" sx={{ display: 'flex', flexDirection: 'column' }}>
+    <Card
+      component="article"
+      sx={{
+        display: 'flex',
+        flexDirection: 'column',
+        position: 'relative',
+        ...(selection?.selected
+          ? { outline: 2, outlineStyle: 'solid', outlineColor: 'primary.main', outlineOffset: -2 }
+          : null),
+      }}
+    >
+      {selection ? (
+        <Checkbox
+          checked={selection.selected}
+          onChange={selection.onToggle}
+          inputProps={{ 'aria-label': t('recipes.select.itemAria', { title: recipe.title }) }}
+          sx={{
+            position: 'absolute',
+            top: 8,
+            right: 8,
+            zIndex: 1,
+            p: 0.5,
+            borderRadius: 1.5,
+            bgcolor: 'background.paper',
+            '&:hover': { bgcolor: 'background.paper' },
+          }}
+        />
+      ) : null}
       <ButtonBase
-        onClick={onOpen}
+        onClick={selection ? selection.onToggle : onOpen}
+        tabIndex={selection ? -1 : undefined}
         sx={{
           display: 'block',
           textAlign: 'left',
@@ -223,28 +261,30 @@ function RecipeCard({
         ) : null}
       </ButtonBase>
 
-      <Stack
-        direction="row"
-        spacing={1}
-        justifyContent="flex-end"
-        alignItems="center"
-        sx={{
-          px: 2,
-          pb: 2,
-          pt: 0.5,
-          mt: 'auto',
-          '& .MuiIconButton-root': {
-            width: 38,
-            height: 38,
-            bgcolor: 'background.elevated',
-            '&:hover': { bgcolor: 'action.selected' },
-          },
-          '& .MuiIconButton-edgeEnd': { mr: 0 },
-          '& .MuiSvgIcon-root': { fontSize: 20 },
-        }}
-      >
-        {actions}
-      </Stack>
+      {actions == null ? null : (
+        <Stack
+          direction="row"
+          spacing={1}
+          justifyContent="flex-end"
+          alignItems="center"
+          sx={{
+            px: 2,
+            pb: 2,
+            pt: 0.5,
+            mt: 'auto',
+            '& .MuiIconButton-root': {
+              width: 38,
+              height: 38,
+              bgcolor: 'background.elevated',
+              '&:hover': { bgcolor: 'action.selected' },
+            },
+            '& .MuiIconButton-edgeEnd': { mr: 0 },
+            '& .MuiSvgIcon-root': { fontSize: 20 },
+          }}
+        >
+          {actions}
+        </Stack>
+      )}
     </Card>
   );
 }

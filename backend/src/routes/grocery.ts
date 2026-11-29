@@ -3,6 +3,7 @@ import type { Database } from 'better-sqlite3';
 import { getDatabase, isDbAvailable } from '../database.js';
 import { requireRecipeUser } from '../recipeAuth.js';
 import { ingredientNameKey, rememberIngredientNames } from '../ingredientCatalog.js';
+import { reportError } from '../logging/index.js';
 
 const router = Router();
 
@@ -182,7 +183,7 @@ router.get('/', (req, res) => {
     const listId = getOrCreateListId(db, userId);
     return res.json({ success: true, data: { id: listId, items: loadItems(db, listId) } });
   } catch (e) {
-    console.error('Failed to load grocery list:', e);
+    reportError(e, 'Failed to load grocery list');
     return res.status(500).json({ success: false, error: 'Failed to load grocery list' });
   }
 });
@@ -216,7 +217,7 @@ router.post('/items', (req, res) => {
       added,
     });
   } catch (e) {
-    console.error('Failed to add grocery items:', e);
+    reportError(e, 'Failed to add grocery items');
     return res.status(500).json({ success: false, error: 'Failed to add grocery items' });
   }
 });
@@ -265,7 +266,7 @@ router.patch('/items/:id', (req, res) => {
     touchList(db, listId);
     return res.json({ success: true, data: { id: listId, items: loadItems(db, listId) } });
   } catch (e) {
-    console.error('Failed to update grocery item:', e);
+    reportError(e, 'Failed to update grocery item');
     return res.status(500).json({ success: false, error: 'Failed to update grocery item' });
   }
 });
@@ -299,7 +300,7 @@ router.delete('/items/:id', (req, res) => {
     touchList(db, listId);
     return res.json({ success: true, data: { id: listId, items: loadItems(db, listId) } });
   } catch (e) {
-    console.error('Failed to remove grocery item:', e);
+    reportError(e, 'Failed to remove grocery item');
     return res.status(500).json({ success: false, error: 'Failed to remove grocery item' });
   }
 });
@@ -328,7 +329,7 @@ router.delete('/checked', (req, res) => {
       removed: result.changes,
     });
   } catch (e) {
-    console.error('Failed to clear grocery items:', e);
+    reportError(e, 'Failed to clear grocery items');
     return res.status(500).json({ success: false, error: 'Failed to clear grocery items' });
   }
 });

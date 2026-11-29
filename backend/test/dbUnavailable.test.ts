@@ -24,6 +24,7 @@ describe('when the database is unavailable', () => {
     ['put', '/api/recipes/x'],
     ['delete', '/api/recipes/x'],
     ['post', '/api/recipes/import'],
+    ['post', '/api/recipes/bulk-delete'],
     ['get', '/api/ingredients'],
     ['post', '/api/ingredients'],
     ['delete', '/api/ingredients'],

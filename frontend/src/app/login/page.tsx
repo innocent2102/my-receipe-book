@@ -19,6 +19,7 @@ import type { ClientSafeProvider } from 'next-auth/react';
 import { ThemeToggle } from '../../components/ThemeToggle';
 import { LanguageToggle } from '../../components/LanguageToggle';
 import { useTranslation } from '../../i18n/LanguageProvider';
+import { safeCallbackUrl } from '../../lib/shareTarget';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -38,7 +39,7 @@ export default function LoginPage() {
     // Check if user is already logged in
     getSession().then((session) => {
       if (session) {
-        router.push('/');
+        router.push(safeCallbackUrl(window.location.search));
       }
     });
   }, [router]);
@@ -46,10 +47,12 @@ export default function LoginPage() {
   const handleGoogleSignIn = async () => {
     setIsLoading(true);
     setError(null);
-    
+    // Return to where the user came from, e.g. a recipe link shared to the app.
+    const callbackUrl = safeCallbackUrl(window.location.search);
+
     try {
       const result = await signIn('google', {
-        callbackUrl: '/',
+        callbackUrl,
         redirect: false,
       });
 
@@ -61,7 +64,7 @@ export default function LoginPage() {
         );
         setIsLoading(false);
       } else if (result?.ok) {
-        router.push('/');
+        router.push(callbackUrl);
         router.refresh();
       }
     } catch {

@@ -3,6 +3,7 @@ import type { Database } from 'better-sqlite3';
 import { getDatabase, isDbAvailable } from '../database.js';
 import { requireRecipeUser } from '../recipeAuth.js';
 import { forgetTag, listTags, rememberTags } from '../tagCatalog.js';
+import { reportError } from '../logging/index.js';
 
 const router = Router();
 
@@ -21,7 +22,7 @@ router.get('/', (req, res) => {
   try {
     return res.json({ success: true, data: listTags(db, userId, query) });
   } catch (e) {
-    console.error('Failed to list tags:', e);
+    reportError(e, 'Failed to list tags');
     return res.status(500).json({ success: false, error: 'Failed to list tags' });
   }
 });
@@ -46,7 +47,7 @@ router.post('/', (req, res) => {
   try {
     rememberTags(db, userId, [name]);
   } catch (e) {
-    console.error('Failed to save tag:', e);
+    reportError(e, 'Failed to save tag');
     return res.status(500).json({ success: false, error: 'Failed to save tag' });
   }
 
@@ -75,7 +76,7 @@ router.delete('/', (req, res) => {
       return res.status(404).json({ success: false, error: 'Tag not found' });
     }
   } catch (e) {
-    console.error('Failed to remove tag:', e);
+    reportError(e, 'Failed to remove tag');
     return res.status(500).json({ success: false, error: 'Failed to remove tag' });
   }
 

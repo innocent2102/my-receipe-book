@@ -20,6 +20,7 @@ const PROTECTED: [method: 'get' | 'post' | 'put' | 'patch' | 'delete', path: str
   ['delete', '/api/recipes/some-id'],
   ['post', '/api/recipes/import'],
   ['post', '/api/recipes/from-url'],
+  ['post', '/api/recipes/bulk-delete'],
   ['get', '/api/ingredients'],
   ['post', '/api/ingredients'],
   ['delete', '/api/ingredients'],
@@ -92,6 +93,16 @@ describe('authentication', () => {
       expect((await api.get('/api/images/unknown.png')).status).toBe(404);
     });
   });
+});
+
+it('answers malformed JSON with a JSON 400', async () => {
+  const res = await api
+    .post('/api/recipes')
+    .set(asUser('alice'))
+    .set('content-type', 'application/json')
+    .send('{not json');
+  expect(res.status).toBe(400);
+  expect(res.body).toEqual({ success: false, error: 'Invalid request body' });
 });
 
 it('accepts JSON bodies larger than the 100kb default', async () => {

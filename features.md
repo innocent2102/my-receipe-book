@@ -49,6 +49,11 @@ implementation so the list is easy to keep up to date.
 - **Edit a recipe** — the same form pre-filled with the current values
   (`frontend/src/app/recipes/[id]/edit/page.tsx`, shared `frontend/src/components/RecipeForm.tsx`).
 - **Delete a recipe** with a confirmation dialog that names the recipe.
+- **Bulk delete** — "Select" on the recipe list switches the cards to checkboxes; a bottom bar
+  shows the count, selects/clears every recipe matching the current search and deletes the
+  selection after a confirmation that lists the titles (`frontend/src/app/recipes/page.tsx`,
+  `RecipeCards` selection mode, `POST /api/recipes/bulk-delete`). Recipes the user cannot
+  delete are reported back as `notFound`; unused photos are cleaned up.
 - **Empty state** that offers both "create your first recipe" and "import from file".
 
 ## Ingredients & autocomplete
@@ -151,6 +156,16 @@ implementation so the list is easy to keep up to date.
   `frontend/src/components/ImportFromUrlDialog.tsx`). Three deterministic tiers are tried in
   order: schema.org JSON-LD, schema.org microdata or RDFa, then the page's own recipe markup
   (`backend/src/recipeImport/extract.ts`, `backend/src/recipeImport/microdata.ts`).
+- **Share to the app (Web Share Target)** — the manifest's `share_target`
+  (`frontend/public/manifest.json`) registers the installed PWA in the system share sheet
+  (Chrome/Edge/Samsung Internet on Android, Chrome/Edge on desktop; not iOS or Firefox).
+  Sharing a page opens `GET /recipes?shareTitle=…&shareText=…&shareUrl=…`;
+  `readSharedLink()` (`frontend/src/lib/shareTarget.ts`) takes the http(s) link from the url
+  field, else from the text or title (Android often puts it in the text). The recipes page
+  removes the params from the address bar and opens the import dialog with `initialUrl`, which
+  fetches the draft immediately — nothing is saved until the user confirms. Content without a
+  link shows a notice. Signed-out users keep the shared link through login: the login page
+  honours a same-site `callbackUrl` (`safeCallbackUrl()`).
 - **schema.org Recipe mapping** — `name`/`headline`, `description`, `recipeIngredient` (and the
   legacy `ingredients`), `recipeInstructions` (text, `HowToStep`, `HowToSection` — the section
   name is kept as a prefix on its first step), `prepTime`/`cookTime`/`totalTime` (ISO 8601
@@ -168,6 +183,53 @@ implementation so the list is easy to keep up to date.
 - **Safe fetching** — http(s) only, private and loopback addresses rejected (also after each
   redirect), with timeout and response-size limits and a per-user rate limit.
 - **Source link** stored with the imported recipe and shown on the recipe page.
+- **Import diagnostics** — every URL import is logged (`backend/src/recipeImport/index.ts`):
+  - `recipe_import.succeeded` (info): which tier found the recipe (`json-ld`, `microdata`,
+    `markup` or `ai`), whether it was structured, fetch facts (final URL, status, content type,
+    redirects, bytes), page facts (title, `lang`, JSON-LD block count, broken blocks, schema.org
+    types present), image source (`structured`/`open-graph`) and quality (ingredient/step
+    counts, ingredient lines the parser could not quantify, missing fields).
+  - `recipe_import.failed` (warn; unexpected errors are reported as errors): the stage (`fetch`,
+    `extract`, `ai`), error code, technical `details` (HTTP status, DNS/network cause, timeout,
+    content type, size limit, redirect count) and each tier's rejection reason
+    (`no_json_ld`, `no_recipe_node`, `missing_title` with the fields that were present,
+    `no_ingredients_or_instructions`, `no_recipe_scope`, `no_recipe_markup`).
+  - `recipe_import.ai_fallback` (info): logged whenever the AI extractor ran, with its name,
+    `fallbackReason` (`no_recipe_structure`, `invalid_json_ld`, `missing_ingredients`,
+    `missing_instructions`), outcome (`succeeded`/`not_a_recipe` with the model's reason/
+    `returned_nothing`/`rejected`/`failed`), duration, model, token usage, how the page text
+    was read (`readability`/`body`, characters, truncated, broken JSON-LD blocks) and the
+    provider error code (`timeout`, `rate_limited`, `auth`, `unavailable`, `refused`,
+    `invalid_output`, `bad_request`).
+  - `recipe_import.rate_limited` (warn).
+- **AI fallback for pages without usable recipe data** (`backend/src/recipeImport/aiFallback.ts`,
+  `backend/src/recipeImport/pageContent.ts`, `backend/src/recipeAi/`). Enabled when
+  `OPENAI_API_KEY` is set (model `OPENAI_MODEL`, default `gpt-6-luna`; `RECIPE_IMPORT_AI=off`
+  disables it). Behaviour per case:
+  - complete schema.org recipe, or one missing only optional fields (times, servings, photo) →
+    regular import, no AI;
+  - no schema.org markup, invalid JSON-LD, or a recipe without ingredients or without steps →
+    AI reads the page; values the site publishes as JSON-LD/microdata win and the AI only fills
+    the gaps, while a draft guessed by the markup heuristics is replaced by the AI's;
+  - HTTP 401/402/403/451 → `access_denied`; network errors, other HTTP errors and our own bugs
+    never reach the AI;
+  - the AI finds no recipe → `no_recipe_found` (422), even when the markup heuristics guessed a
+    partial draft (a partial draft from published JSON-LD/microdata is still returned); provider
+    down/quota/timeout →
+    the incomplete structured draft if there is one, otherwise `ai_unavailable` (503);
+  - an empty JavaScript app shell → `client_rendered` (422), no AI call (browser rendering is
+    not implemented yet).
+  The page is reduced with Mozilla Readability (jsdom, scripts never run) to readable text
+  (max 20,000 characters) plus any malformed recipe JSON-LD; raw HTML is never sent. The
+  model uses strict structured output, is told to treat the page as untrusted data and never
+  invent values, and the answer is validated and parsed by the same ingredient parser as
+  structured data. The photo always comes from the page's `og:image`. Requests are sent with
+  `store: false`. The response carries `meta: { method, aiUsed }` and the dialog warns the
+  user to check AI-read drafts carefully.
+- **AI provider seam** — `RecipeAiProvider` (`backend/src/recipeAi/provider.ts`) accepts either
+  web-page text or cookbook photos (`source: 'photo'`, base64 images), so recognising recipes
+  from photos only needs a route and an upload UI. Switching vendors means another
+  implementation of the interface.
 
 ## Offline support (PWA)
 
@@ -219,7 +281,8 @@ All backend routes require the proxy headers and operate on the current user onl
 | PUT | `/api/recipes/:id` | Update a recipe |
 | DELETE | `/api/recipes/:id` | Delete a recipe |
 | POST | `/api/recipes/import` | Bulk import (max 500, transactional) |
-| POST | `/api/recipes/from-url` | Build a recipe draft from a website link |
+| POST | `/api/recipes/bulk-delete` | Delete several recipes `{ ids }` (max 500, transactional) |
+| POST | `/api/recipes/from-url` | Build a recipe draft from a website link (AI fallback when configured; response `meta: { method, aiUsed }`) |
 | GET | `/api/ingredients` | Known ingredient names, optional `q` filter |
 | POST | `/api/ingredients` | Remember a new ingredient name |
 | DELETE | `/api/ingredients` | Forget an ingredient name |
@@ -263,7 +326,15 @@ The matching Next.js proxy routes live in `frontend/src/app/api/`.
 - **Automated tests** — Vitest unit and API tests (`backend/test/`, `frontend/test/`), run with
   `npm test` from the repository root.
 - **Error monitoring** with Sentry: errors, tracing, logs and (frontend) Session Replay. The backend
-  is initialised by `backend/src/instrument.ts` (loaded with `node --import`) plus
-  `Sentry.setupExpressErrorHandler` in `backend/src/app.ts`; the frontend by
+  is initialised by `backend/src/instrument.ts` (loaded with `node --import`, includes
+  `Sentry.pinoIntegration` so log entries become Sentry Logs); unexpected errors reach Sentry
+  through `reportError`. The frontend by
   `frontend/src/instrumentation-client.ts`, `instrumentation.ts`, `sentry.{server,edge}.config.ts`,
   `app/global-error.tsx` and `withSentryConfig` in `next.config.js`. Disabled when no DSN is set.
+- **Logging & error handling service** (`backend/src/logging/`) — structured JSON logs via Pino.
+  `logger.ts` is the only file that knows the provider (swap it there); everything else uses the
+  `Logger` interface (`logger.info/warn/error/debug`, `child`). `reportError(error, message,
+  context)` logs and captures unexpected errors in one place, and `errorMiddleware` (last in
+  `backend/src/app.ts`) answers malformed bodies with a JSON `400`/`413` and everything else with
+  a reported `500`. Level from `LOG_LEVEL` (default `info`, silent in tests); pretty output in
+  development when `pino-pretty` is installed. User ids are not logged.

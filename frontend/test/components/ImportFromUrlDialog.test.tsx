@@ -55,10 +55,26 @@ describe('ImportFromUrlDialog', () => {
     const { user } = setup(fetchMock);
     await user.type(urlField(), 'https://example.com{Enter}');
     expect(await screen.findByText('Imported soup')).toBeInTheDocument();
+    expect(screen.getByText(tr('urlImport.reviewHint'))).toBeInTheDocument();
+    expect(screen.queryByText(tr('urlImport.aiNotice'))).toBeNull();
+  });
+
+  it('warns that AI read the page when the backend used it', async () => {
+    const { user } = setup(
+      vi.fn().mockResolvedValue(
+        jsonResponse({ success: true, data: draft, meta: { method: 'ai', aiUsed: true } })
+      )
+    );
+    await user.type(urlField(), 'https://example.com{Enter}');
+    expect(await screen.findByText(tr('urlImport.aiNotice'))).toBeInTheDocument();
+    expect(screen.queryByText(tr('urlImport.reviewHint'))).toBeNull();
   });
 
   it.each([
     ['no_recipe_found', tr('urlImport.error.no_recipe_found')],
+    ['access_denied', tr('urlImport.error.access_denied')],
+    ['client_rendered', tr('urlImport.error.client_rendered')],
+    ['ai_unavailable', tr('urlImport.error.ai_unavailable')],
     ['something_else', tr('urlImport.error.generic')],
   ])('maps error code %s to a message', async (code, message) => {
     const { user } = setup(vi.fn().mockResolvedValue(jsonResponse({ success: false, code }, 422)));
@@ -73,6 +89,19 @@ describe('ImportFromUrlDialog', () => {
     await user.type(urlField(), 'https://example.com');
     await user.click(fetchButton());
     expect(await screen.findByText(tr('urlImport.error.fetch_failed'))).toBeInTheDocument();
+  });
+
+  it('fetches a shared link as soon as it opens, only once', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ success: true, data: draft }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { rerender } = renderWithProviders(
+      <ImportFromUrlDialog open onClose={vi.fn()} initialUrl="https://example.com/soup" />
+    );
+    expect(await screen.findByText('Imported soup')).toBeInTheDocument();
+    expect(urlField()).toHaveValue('https://example.com/soup');
+
+    rerender(<ImportFromUrlDialog open onClose={vi.fn()} initialUrl="https://example.com/soup" />);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('editing the url discards the preview; cancel resets and closes', async () => {

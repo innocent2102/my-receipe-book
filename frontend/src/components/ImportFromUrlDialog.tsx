@@ -16,7 +16,7 @@ import {
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from '../i18n/LanguageProvider';
 import { saveImportDraft, type ImportedRecipeDraft } from '../lib/importDraft';
 import type { TranslationKey } from '../i18n/translations';
@@ -25,6 +25,8 @@ import { RecipeThumbnail } from './RecipeThumbnail';
 type Props = {
   open: boolean;
   onClose: () => void;
+  /** A link shared to the app; it is fetched as soon as the dialog opens. */
+  initialUrl?: string;
 };
 
 const ERROR_CODES = [
@@ -35,6 +37,9 @@ const ERROR_CODES = [
   'unsupported_content',
   'no_recipe_found',
   'rate_limited',
+  'access_denied',
+  'client_rendered',
+  'ai_unavailable',
 ] as const;
 
 function errorKey(code: unknown): TranslationKey {
@@ -46,17 +51,19 @@ function errorKey(code: unknown): TranslationKey {
  * Reads a recipe published on another website and hands the result to the add page
  * as a draft, so nothing is stored until the user has reviewed it.
  */
-export function ImportFromUrlDialog({ open, onClose }: Props) {
+export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
   const { t } = useTranslation();
   const router = useRouter();
   const [url, setUrl] = useState('');
   const [draft, setDraft] = useState<ImportedRecipeDraft | null>(null);
+  const [aiUsed, setAiUsed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const reset = () => {
     setUrl('');
     setDraft(null);
+    setAiUsed(false);
     setError(null);
   };
 
@@ -66,8 +73,8 @@ export function ImportFromUrlDialog({ open, onClose }: Props) {
     onClose();
   };
 
-  const fetchDraft = async () => {
-    const trimmed = url.trim();
+  const fetchDraft = async (target: string = url) => {
+    const trimmed = target.trim();
     if (!trimmed) return;
 
     setLoading(true);
@@ -82,6 +89,7 @@ export function ImportFromUrlDialog({ open, onClose }: Props) {
       const json = (await res.json().catch(() => ({}))) as {
         success?: boolean;
         data?: ImportedRecipeDraft;
+        meta?: { aiUsed?: boolean };
         code?: string;
       };
 
@@ -91,12 +99,29 @@ export function ImportFromUrlDialog({ open, onClose }: Props) {
       }
 
       setDraft(json.data);
+      setAiUsed(json.meta?.aiUsed === true);
     } catch {
       setError(t('urlImport.error.fetch_failed'));
     } finally {
       setLoading(false);
     }
   };
+
+  // Fetch a shared link once per opening; StrictMode's double effects must not import twice.
+  const autoFetched = useRef<string | null>(null);
+  useEffect(() => {
+    if (!open) {
+      autoFetched.current = null;
+      return;
+    }
+    if (initialUrl && autoFetched.current !== initialUrl) {
+      autoFetched.current = initialUrl;
+      setUrl(initialUrl);
+      void fetchDraft(initialUrl);
+    }
+    // fetchDraft only reads stable setters and `t`; re-running on it would refetch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialUrl]);
 
   const continueToForm = () => {
     if (!draft) return;
@@ -164,8 +189,8 @@ export function ImportFromUrlDialog({ open, onClose }: Props) {
                 </Typography>
               </Box>
             </Stack>
-            <Alert severity="info" sx={{ mt: 1 }}>
-              {t('urlImport.reviewHint')}
+            <Alert severity={aiUsed ? 'warning' : 'info'} sx={{ mt: 1 }}>
+              {t(aiUsed ? 'urlImport.aiNotice' : 'urlImport.reviewHint')}
             </Alert>
           </Stack>
         ) : null}
@@ -179,7 +204,7 @@ export function ImportFromUrlDialog({ open, onClose }: Props) {
             {t('urlImport.continue')}
           </Button>
         ) : (
-          <Button onClick={fetchDraft} variant="contained" disabled={loading || !url.trim()}>
+          <Button onClick={() => void fetchDraft()} variant="contained" disabled={loading || !url.trim()}>
             {loading ? t('urlImport.fetching') : t('urlImport.fetch')}
           </Button>
         )}

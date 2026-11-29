@@ -4,10 +4,32 @@ import { getDatabase, isDbAvailable } from '../database.js';
 import { requireRecipeUser } from '../recipeAuth.js';
 import { rememberIngredientNames } from '../ingredientCatalog.js';
 import { rememberTags } from '../tagCatalog.js';
-import { importRecipeFromUrl, isImportError } from '../recipeImport/index.js';
+import {
+  createAiRecipeExtractor,
+  importRecipe,
+  isImportError,
+  type AiRecipeExtractor,
+} from '../recipeImport/index.js';
+import { createOpenAiProvider, recipeAiConfigFromEnv } from '../recipeAi/index.js';
 import { deleteUnusedImage, imageIdFromUrl } from './images.js';
+import { logger, reportError } from '../logging/index.js';
 
 const router = Router();
+
+let cachedAi: { key: string; extractor: AiRecipeExtractor | null } | undefined;
+
+/** The AI fallback for URL imports, or null when no OpenAI key is configured. */
+function recipeAiExtractor(): AiRecipeExtractor | null {
+  const config = recipeAiConfigFromEnv();
+  const key = config ? `${config.model}|${config.timeoutMs}|${config.apiKey}` : 'off';
+  if (cachedAi?.key !== key) {
+    cachedAi = {
+      key,
+      extractor: config ? createAiRecipeExtractor(createOpenAiProvider(config)) : null,
+    };
+  }
+  return cachedAi.extractor;
+}
 
 function generateRecipeId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
@@ -509,7 +531,7 @@ router.post('/', (req, res) => {
   try {
     recipeId = db.transaction(() => insertRecipe(db, statements, userId, normalized))();
   } catch (e) {
-    console.error('Failed to save recipe:', e);
+    reportError(e, 'Failed to save recipe');
     return res.status(500).json({ success: false, error: 'Failed to save recipe' });
   }
 
@@ -522,6 +544,14 @@ const MAX_IMPORT_RECIPES = 500;
 const urlImportHits = new Map<string, number[]>();
 const URL_IMPORT_WINDOW_MS = 60_000;
 const URL_IMPORT_LIMIT = 10;
+
+function hostOfUrl(url: string): string | undefined {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return undefined;
+  }
+}
 
 function urlImportAllowed(userId: string): boolean {
   const now = Date.now();
@@ -551,6 +581,7 @@ router.post('/from-url', async (req, res) => {
   }
 
   if (!urlImportAllowed(userId)) {
+    logger.warn('recipe_import.rate_limited', { host: hostOfUrl(url) });
     return res.status(429).json({
       success: false,
       error: 'Too many imports in a short time. Try again in a minute.',
@@ -559,13 +590,15 @@ router.post('/from-url', async (req, res) => {
   }
 
   try {
-    const draft = await importRecipeFromUrl(url);
-    return res.json({ success: true, data: draft });
+    const { draft, method, aiUsed } = await importRecipe(url, {
+      aiExtractor: recipeAiExtractor() ?? undefined,
+    });
+    return res.json({ success: true, data: draft, meta: { method, aiUsed } });
   } catch (e) {
     if (isImportError(e)) {
       return res.status(e.status).json({ success: false, error: e.message, code: e.code });
     }
-    console.error('Failed to import recipe from url:', e);
+    // Already logged and reported by importRecipe.
     return res
       .status(500)
       .json({ success: false, error: 'Failed to import the recipe', code: 'unknown' });
@@ -636,7 +669,7 @@ router.post('/import', (req, res) => {
       }
     })();
   } catch (e) {
-    console.error('Failed to import recipes:', e);
+    reportError(e, 'Failed to import recipes');
     return res.status(500).json({ success: false, error: 'Failed to import recipes' });
   }
 
@@ -683,7 +716,7 @@ router.put('/:id', (req, res) => {
       deleteUnusedImage(db, previousImage);
     }
   } catch (e) {
-    console.error('Failed to update recipe:', e);
+    reportError(e, 'Failed to update recipe');
     return res.status(500).json({ success: false, error: 'Failed to update recipe' });
   }
 
@@ -722,6 +755,77 @@ router.delete('/:id', (req, res) => {
   deleteUnusedImage(db, existing?.image_url);
 
   return res.json({ success: true });
+});
+
+const MAX_BULK_DELETE = 500;
+
+/**
+ * Deletes several recipes at once. Uses POST because request bodies on DELETE are not
+ * reliably forwarded. Ids the user does not own (or that are already gone) are reported
+ * back as `notFound` rather than failing the whole request.
+ */
+router.post('/bulk-delete', (req, res) => {
+  if (!isDbAvailable()) {
+    return res.status(503).json({ success: false, error: 'Database unavailable' });
+  }
+
+  const userId = requireRecipeUser(req, res);
+  if (!userId) return;
+
+  const rawIds: unknown = req.body?.ids;
+  if (!Array.isArray(rawIds)) {
+    return res.status(400).json({ success: false, error: 'Expected an "ids" array' });
+  }
+
+  const ids = [
+    ...new Set(
+      rawIds
+        .filter((id): id is string => typeof id === 'string')
+        .map((id) => id.trim())
+        .filter(Boolean)
+    ),
+  ];
+  if (ids.length === 0) {
+    return res.status(400).json({ success: false, error: 'No recipes selected' });
+  }
+  if (ids.length > MAX_BULK_DELETE) {
+    return res.status(413).json({
+      success: false,
+      error: `Too many recipes in one request (max ${MAX_BULK_DELETE}).`,
+    });
+  }
+
+  const db = getDatabase() as Database;
+  const findOwned = db.prepare(
+    `SELECT image_url FROM recipes
+     WHERE id = ?
+       AND (user_id = ? OR user_id IS NULL OR user_id = '')`
+  );
+  const remove = db.prepare('DELETE FROM recipes WHERE id = ?');
+  const deleted: string[] = [];
+  const images: (string | null)[] = [];
+
+  try {
+    db.transaction(() => {
+      for (const id of ids) {
+        const row = findOwned.get(id, userId) as { image_url: string | null } | undefined;
+        if (!row) continue;
+        remove.run(id);
+        deleted.push(id);
+        images.push(row.image_url);
+      }
+    })();
+    for (const image of new Set(images)) deleteUnusedImage(db, image);
+  } catch (e) {
+    reportError(e, 'Failed to delete recipes', { count: ids.length });
+    return res.status(500).json({ success: false, error: 'Failed to delete recipes' });
+  }
+
+  const deletedSet = new Set(deleted);
+  return res.json({
+    success: true,
+    data: { deleted, notFound: ids.filter((id) => !deletedSet.has(id)) },
+  });
 });
 
 export default router;

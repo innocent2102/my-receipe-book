@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { seedTagsFromRecipes } from './tagCatalog.js';
+import { logger, reportError } from './logging/index.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -25,14 +26,14 @@ async function tryLoadDatabase() {
       : path.join(__dirname, '../data/recipes.db');
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
     db = new Database(dbPath);
-    console.log(`📦 Using SQLite database at ${dbPath}`);
+    logger.info('Using SQLite database', { dbPath });
     isDatabaseAvailable = true;
     return true;
   } catch (error: any) {
-    console.warn('⚠️  better-sqlite3 not available:', error.message);
-    console.warn('⚠️  Database features will be disabled. To enable:');
-    console.warn('   1. Install Visual Studio Build Tools');
-    console.warn('   2. Run: npm rebuild better-sqlite3');
+    logger.warn(
+      'better-sqlite3 not available - database features are disabled. Install Visual Studio Build Tools and run: npm rebuild better-sqlite3',
+      { reason: error.message }
+    );
     isDatabaseAvailable = false;
     return false;
   }
@@ -42,7 +43,7 @@ export async function initDatabase() {
   const loaded = await tryLoadDatabase();
   
   if (!loaded || !db) {
-    console.warn('⚠️  Database not available - skipping initialization');
+    logger.warn('Database not available - skipping initialization');
     return false;
   }
 
@@ -250,9 +251,9 @@ export async function initDatabase() {
 
     seedTagsFromRecipes(db);
 
-    console.log('✅ Database initialized successfully');
+    logger.info('Database initialized successfully');
     return true;  } catch (error: any) {
-    console.error('❌ Database initialization failed:', error.message);
+    reportError(error, 'Database initialization failed');
     return false;
   }
 }

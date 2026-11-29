@@ -24,6 +24,7 @@ import {
   MenuItem,
   ListItemIcon,
   ListItemText,
+  Checkbox,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -39,6 +40,7 @@ import AddLinkIcon from '@mui/icons-material/AddLink';
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonthOutlined';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
+import ChecklistIcon from '@mui/icons-material/Checklist';
 import {
   AddToGroceryDialog,
   groceryCandidates,
@@ -56,9 +58,12 @@ import { OfflineIndicator } from '../../components/OfflineIndicator';
 import { useOnline } from '../../lib/useOnline';
 import { readOffline, writeOffline } from '../../lib/offlineStore';
 import { RecipeCards, ingredientNames, type RecipeSummary } from '../../components/RecipeCards';
+import { readSharedLink } from '../../lib/shareTarget';
 
 const RECIPES_CACHE_KEY = 'recipes.list';
 const PLANNED_CACHE_KEY = 'planned.ids';
+/** How many titles the bulk delete confirmation lists before summarising the rest. */
+const BULK_DELETE_PREVIEW = 5;
 
 type RecipeListItem = RecipeSummary;
 
@@ -96,6 +101,14 @@ export default function RecipesPage() {
   const [plannedIds, setPlannedIds] = useState<Set<string>>(new Set());
   const [urlImportOpen, setUrlImportOpen] = useState(false);
   const [moreAnchor, setMoreAnchor] = useState<HTMLElement | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [bulkDeleteError, setBulkDeleteError] = useState<string | null>(null);
+  const [bulkNotice, setBulkNotice] = useState<string | null>(null);
+  const [sharedUrl, setSharedUrl] = useState<string | undefined>(undefined);
+  const [shareNoLink, setShareNoLink] = useState(false);
 
   /** All whitespace-separated terms must match, so extra words narrow the list. */
   const filteredRecipes = useMemo(() => {
@@ -107,11 +120,66 @@ export default function RecipesPage() {
     });
   }, [recipes, search]);
 
+  /** Selected recipes that are still in the list, in list order. */
+  const selectedRecipes = useMemo(
+    () => recipes.filter((recipe) => selectedIds.has(recipe.id)),
+    [recipes, selectedIds]
+  );
+  const visibleSelectedCount = filteredRecipes.filter((recipe) => selectedIds.has(recipe.id)).length;
+  const allVisibleSelected =
+    filteredRecipes.length > 0 && visibleSelectedCount === filteredRecipes.length;
+
+  const exitSelection = () => {
+    setSelecting(false);
+    setSelectedIds(new Set());
+  };
+
+  const toggleSelected = (recipe: RecipeListItem) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(recipe.id)) next.delete(recipe.id);
+      else next.add(recipe.id);
+      return next;
+    });
+  };
+
+  /** Selects every recipe matching the current search, or clears them when all already are. */
+  const toggleAllVisible = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const recipe of filteredRecipes) {
+        if (allVisibleSelected) next.delete(recipe.id);
+        else next.add(recipe.id);
+      }
+      return next;
+    });
+  };
+
   useEffect(() => {
     if (status === 'unauthenticated' && online) {
-      router.replace('/login?callbackUrl=/recipes');
+      // Keep a shared link across sign-in so the import still opens afterwards.
+      const search = window.location.search;
+      router.replace(
+        readSharedLink(search)
+          ? `/login?callbackUrl=${encodeURIComponent(`/recipes${search}`)}`
+          : '/login?callbackUrl=/recipes'
+      );
     }
   }, [status, online, router]);
+
+  // Opened from the system share sheet (Web Share Target, see public/manifest.json).
+  useEffect(() => {
+    if (status !== 'authenticated') return;
+    const shared = readSharedLink(window.location.search);
+    if (!shared) return;
+    router.replace('/recipes');
+    if (shared.url) {
+      setSharedUrl(shared.url);
+      setUrlImportOpen(true);
+    } else {
+      setShareNoLink(true);
+    }
+  }, [status, router]);
 
   const loadRecipes = useCallback(async () => {
     setLoading(true);
@@ -293,6 +361,54 @@ export default function RecipesPage() {
     }
   };
 
+  const handleBulkDeleteConfirm = async () => {
+    const ids = selectedRecipes.map((recipe) => recipe.id);
+    if (ids.length === 0) return;
+    setBulkDeleting(true);
+    setBulkDeleteError(null);
+    try {
+      const res = await fetch('/api/recipes/bulk-delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        success?: boolean;
+        data?: { deleted?: string[]; notFound?: string[] };
+        error?: string;
+      };
+      if (res.status === 401) {
+        router.replace('/login?callbackUrl=/recipes');
+        return;
+      }
+      if (!res.ok || !json.success) {
+        setBulkDeleteError(json.error || t('recipes.bulkDelete.failed'));
+        return;
+      }
+      const deleted = json.data?.deleted ?? [];
+      const notFound = json.data?.notFound ?? [];
+      // Recipes the backend could not find are gone for this user too, so drop them as well.
+      const gone = new Set([...deleted, ...notFound]);
+      const remaining = recipes.filter((recipe) => !gone.has(recipe.id));
+      setRecipes(remaining);
+      writeOffline(RECIPES_CACHE_KEY, remaining);
+      setBulkNotice(
+        [
+          tPlural('recipes.bulkDelete.done', deleted.length),
+          notFound.length > 0 ? tPlural('recipes.bulkDelete.missing', notFound.length) : null,
+        ]
+          .filter(Boolean)
+          .join(' ')
+      );
+      setBulkDeleteOpen(false);
+      exitSelection();
+    } catch {
+      setBulkDeleteError(t('recipes.delete.network'));
+    } finally {
+      setBulkDeleting(false);
+    }
+  };
+
   if (status === 'unauthenticated' && online) {
     return null;
   }
@@ -416,22 +532,32 @@ export default function RecipesPage() {
               <Typography variant="overline" color="text.secondary" sx={{ lineHeight: 1.4 }}>
                 {t('recipes.collection')}
               </Typography>
-              <Typography
-                variant="caption"
-                sx={{
-                  px: 1.5,
-                  py: 0.5,
-                  borderRadius: 9999,
-                  bgcolor: 'background.elevated',
-                  fontFamily: 'var(--font-headline)',
-                  fontWeight: 700,
-                  color: 'primary.main',
-                }}
-              >
-                {search.trim()
-                  ? tPlural('recipes.search.results', filteredRecipes.length)
-                  : tPlural('recipes.collectionCount', recipes.length)}
-              </Typography>
+              <Stack direction="row" alignItems="center" spacing={1}>
+                <Button
+                  size="small"
+                  startIcon={selecting ? <ClearIcon /> : <ChecklistIcon />}
+                  onClick={() => (selecting ? exitSelection() : setSelecting(true))}
+                  disabled={!selecting && !online}
+                >
+                  {selecting ? t('recipes.select.cancel') : t('recipes.select.start')}
+                </Button>
+                <Typography
+                  variant="caption"
+                  sx={{
+                    px: 1.5,
+                    py: 0.5,
+                    borderRadius: 9999,
+                    bgcolor: 'background.elevated',
+                    fontFamily: 'var(--font-headline)',
+                    fontWeight: 700,
+                    color: 'primary.main',
+                  }}
+                >
+                  {search.trim()
+                    ? tPlural('recipes.search.results', filteredRecipes.length)
+                    : tPlural('recipes.collectionCount', recipes.length)}
+                </Typography>
+              </Stack>
             </Stack>
           </Box>
         ) : null}
@@ -497,6 +623,8 @@ export default function RecipesPage() {
           <RecipeCards
             recipes={filteredRecipes}
             onOpen={(recipe) => router.push(`/recipes/${encodeURIComponent(recipe.id)}`)}
+            onToggleSelect={selecting ? toggleSelected : undefined}
+            selectedIds={selectedIds}
             renderActions={(recipe) => (
               <>
                 <IconButton
@@ -589,7 +717,50 @@ export default function RecipesPage() {
         ) : null}
       </Container>
 
-      {online ? (
+      {selecting ? (
+        <Paper
+          role="toolbar"
+          aria-label={t('recipes.bulkDelete.action')}
+          elevation={6}
+          sx={{
+            position: 'fixed',
+            bottom: floatingBottom,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            width: 'min(640px, calc(100% - 32px))',
+            px: 1.5,
+            py: 1,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 1,
+            zIndex: (theme) => theme.zIndex.appBar,
+          }}
+        >
+          <Checkbox
+            checked={allVisibleSelected}
+            indeterminate={visibleSelectedCount > 0 && !allVisibleSelected}
+            onChange={toggleAllVisible}
+            disabled={filteredRecipes.length === 0}
+            inputProps={{ 'aria-label': t('recipes.select.all') }}
+          />
+          <Typography variant="body2" sx={{ flex: 1, fontWeight: 600 }} aria-live="polite">
+            {tPlural('recipes.select.count', selectedRecipes.length)}
+          </Typography>
+          <Button onClick={exitSelection}>{t('common.cancel')}</Button>
+          <Button
+            variant="contained"
+            color="error"
+            startIcon={<DeleteIcon />}
+            disabled={selectedRecipes.length === 0 || !online}
+            onClick={() => {
+              setBulkDeleteError(null);
+              setBulkDeleteOpen(true);
+            }}
+          >
+            {t('recipes.bulkDelete.action')}
+          </Button>
+        </Paper>
+      ) : online ? (
         <Fab
           variant="extended"
           color="primary"
@@ -642,7 +813,58 @@ export default function RecipesPage() {
         </DialogActions>
       </Dialog>
 
-      <ImportFromUrlDialog open={urlImportOpen} onClose={() => setUrlImportOpen(false)} />
+      <Dialog
+        open={bulkDeleteOpen}
+        onClose={() => {
+          if (!bulkDeleting) setBulkDeleteOpen(false);
+        }}
+      >
+        <DialogTitle>{t('recipes.bulkDelete.title')}</DialogTitle>
+        <DialogContent>
+          {bulkDeleteError ? (
+            <Alert severity="error" sx={{ mb: 2 }} onClose={() => setBulkDeleteError(null)}>
+              {bulkDeleteError}
+            </Alert>
+          ) : null}
+          <DialogContentText>
+            {tPlural('recipes.bulkDelete.body', selectedRecipes.length)}
+          </DialogContentText>
+          <Box component="ul" sx={{ mt: 1.5, mb: 0, pl: 3 }}>
+            {selectedRecipes.slice(0, BULK_DELETE_PREVIEW).map((recipe) => (
+              <Typography component="li" variant="body2" key={recipe.id}>
+                {recipe.title}
+              </Typography>
+            ))}
+          </Box>
+          {selectedRecipes.length > BULK_DELETE_PREVIEW ? (
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, pl: 3 }}>
+              {tPlural('recipes.bulkDelete.more', selectedRecipes.length - BULK_DELETE_PREVIEW)}
+            </Typography>
+          ) : null}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setBulkDeleteOpen(false)} disabled={bulkDeleting}>
+            {t('common.cancel')}
+          </Button>
+          <Button
+            onClick={handleBulkDeleteConfirm}
+            color="error"
+            variant="contained"
+            disabled={bulkDeleting || selectedRecipes.length === 0}
+          >
+            {bulkDeleting ? t('common.deleting') : t('common.delete')}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <ImportFromUrlDialog
+        open={urlImportOpen}
+        initialUrl={sharedUrl}
+        onClose={() => {
+          setUrlImportOpen(false);
+          setSharedUrl(undefined);
+        }}
+      />
 
       <AddToGroceryDialog
         open={Boolean(groceryTarget)}
@@ -694,6 +916,26 @@ export default function RecipesPage() {
           }
         >
           {plannerNotice}
+        </Alert>
+      </Snackbar>
+      <Snackbar
+        open={bulkNotice !== null}
+        autoHideDuration={5000}
+        onClose={() => setBulkNotice(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      >
+        <Alert severity="success" onClose={() => setBulkNotice(null)}>
+          {bulkNotice}
+        </Alert>
+      </Snackbar>
+      <Snackbar
+        open={shareNoLink}
+        autoHideDuration={6000}
+        onClose={() => setShareNoLink(false)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      >
+        <Alert severity="warning" onClose={() => setShareNoLink(false)}>
+          {t('recipes.share.noLink')}
         </Alert>
       </Snackbar>
     </>
