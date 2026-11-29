@@ -20,6 +20,7 @@ const PROTECTED: [method: 'get' | 'post' | 'put' | 'patch' | 'delete', path: str
   ['delete', '/api/recipes/some-id'],
   ['post', '/api/recipes/import'],
   ['post', '/api/recipes/from-url'],
+  ['post', '/api/recipes/bulk-delete'],
   ['get', '/api/ingredients'],
   ['post', '/api/ingredients'],
   ['delete', '/api/ingredients'],

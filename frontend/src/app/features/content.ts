@@ -21,6 +21,7 @@ const en: FeatureSection[] = [
     items: [
       'Add recipes with a title, description, prep and cook time, servings, ingredients, step-by-step instructions and tags.',
       'Edit any recipe later, or delete it with a confirmation step so nothing disappears by accident.',
+      'Tidy up quickly: tap “Select” on your recipe list, tick several recipes (or all that match your search) and delete them in one go.',
       'Browse your recipes as cards — photos up front, with the ingredients, time, servings and tags at a glance.',
       'Open a recipe to see a large photo, time tiles, the ingredient list and numbered steps. Empty sections are simply hidden.',
       'Use the serving controls to scale ingredient quantities for recipes with a saved serving count.',
@@ -179,6 +180,7 @@ const pl: FeatureSection[] = [
     items: [
       'Dodawaj przepisy z tytułem, opisem, czasem przygotowania i gotowania, liczbą porcji, składnikami, krokami oraz tagami.',
       'Edytuj przepis w dowolnej chwili lub usuń go — z potwierdzeniem, żeby nic nie zniknęło przez przypadek.',
+      'Szybkie porządki: kliknij „Zaznacz” na liście przepisów, zaznacz kilka przepisów (lub wszystkie pasujące do wyszukiwania) i usuń je za jednym razem.',
       'Przeglądaj przepisy jako karty — ze zdjęciem na pierwszym planie oraz składnikami, czasem, porcjami i tagami na pierwszy rzut oka.',
       'Otwórz przepis, aby zobaczyć duże zdjęcie, kafelki z czasem, listę składników i ponumerowane kroki. Puste sekcje są po prostu ukrywane.',
       'Zmieniaj liczbę porcji, aby przeliczyć ilości składników w przepisach z podaną liczbą porcji.',

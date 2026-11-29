@@ -230,6 +230,125 @@ describe('RecipesPage', () => {
     });
   });
 
+  describe('bulk deleting', () => {
+    const bulkReply = (respond: () => Response): Handler => (url, init) =>
+      url === '/api/recipes/bulk-delete' && init.method === 'POST' ? respond() : undefined;
+    const itemCheckbox = (title: string) =>
+      screen.getByRole('checkbox', { name: tr('recipes.select.itemAria', { title }) });
+    const selectAll = () => screen.getByRole('checkbox', { name: tr('recipes.select.all') });
+
+    async function selectAndConfirm(user: ReturnType<typeof userEvent.setup>, titles: string[]) {
+      await user.click(await screen.findByRole('button', { name: tr('recipes.select.start') }));
+      for (const title of titles) await user.click(itemCheckbox(title));
+      await user.click(screen.getByRole('button', { name: tr('recipes.bulkDelete.action') }));
+      return screen.findByRole('dialog', { name: tr('recipes.bulkDelete.title') });
+    }
+
+    it('toggles cards instead of opening them and hides the per-card actions', async () => {
+      const { user } = setup();
+      await loadedTitle();
+      await user.click(screen.getByRole('button', { name: tr('recipes.select.start') }));
+
+      expect(screen.queryByRole('button', { name: tr('recipes.deleteAria', { title: 'Pancakes' }) })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: tr('recipes.newRecipe') })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: tr('recipes.bulkDelete.action') })).toBeDisabled();
+
+      await user.click(screen.getByRole('heading', { name: 'Pancakes' }));
+      expect(router.push).not.toHaveBeenCalled();
+      expect(itemCheckbox('Pancakes')).toBeChecked();
+      expect(selectAll()).toHaveAttribute('data-indeterminate', 'true');
+      expect(screen.getByText(tr('recipes.select.count.one', { count: 1 }))).toBeInTheDocument();
+
+      await user.click(itemCheckbox('Pancakes'));
+      expect(itemCheckbox('Pancakes')).not.toBeChecked();
+
+      await user.click(screen.getByRole('button', { name: tr('recipes.select.cancel') }));
+      expect(screen.queryByRole('toolbar')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: tr('recipes.deleteAria', { title: 'Pancakes' }) })).toBeInTheDocument();
+    });
+
+    it('selects all recipes matching the search and clears them again', async () => {
+      const { user } = setup();
+      await loadedTitle();
+      await user.type(screen.getByRole('searchbox'), 'o');
+      await user.click(screen.getByRole('button', { name: tr('recipes.select.start') }));
+
+      await user.click(selectAll());
+      expect(itemCheckbox('Tomato soup')).toBeChecked();
+      expect(screen.getByText(tr('recipes.select.count.other', { count: 2 }))).toBeInTheDocument();
+      expect(selectAll()).toBeChecked();
+
+      await user.click(selectAll());
+      expect(itemCheckbox('Tomato soup')).not.toBeChecked();
+      expect(screen.getByText(tr('recipes.select.count.other', { count: 0 }))).toBeInTheDocument();
+    });
+
+    it('confirms, deletes the selected recipes and reports the result', async () => {
+      const { fetchMock, user } = setup(
+        bulkReply(() => jsonResponse({ success: true, data: { deleted: ['r1'], notFound: ['r3'] } }))
+      );
+      const dialog = await selectAndConfirm(user, ['Pancakes', 'Plain water']);
+      expect(dialog).toHaveTextContent(tr('recipes.bulkDelete.body.other', { count: 2 }));
+      expect(within(dialog).getByText('Pancakes')).toBeInTheDocument();
+      expect(within(dialog).getByText('Plain water')).toBeInTheDocument();
+
+      await user.click(within(dialog).getByRole('button', { name: tr('common.delete') }));
+
+      expect(
+        await screen.findByText(
+          `${tr('recipes.bulkDelete.done.one', { count: 1 })} ${tr('recipes.bulkDelete.missing.one', { count: 1 })}`
+        )
+      ).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(fetchCalls(fetchMock, 'POST', '/api/recipes/bulk-delete')[0].body).toEqual({ ids: ['r1', 'r3'] });
+      expect(screen.queryByRole('heading', { name: 'Pancakes' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Plain water' })).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Tomato soup' })).toBeInTheDocument();
+      expect(readOffline('recipes.list')).toEqual([recipes[1]]);
+      expect(screen.queryByRole('toolbar')).not.toBeInTheDocument();
+    });
+
+    it('summarises long selections in the confirmation', async () => {
+      const many = Array.from({ length: 7 }, (_, i) => ({ id: `m${i}`, title: `Recipe ${i}` }));
+      const { user } = setup((url, init) =>
+        url === '/api/recipes' && !init.method ? jsonResponse({ success: true, data: many }) : undefined
+      );
+      await screen.findByRole('heading', { name: 'Recipe 0' });
+      await user.click(screen.getByRole('button', { name: tr('recipes.select.start') }));
+      await user.click(selectAll());
+      await user.click(screen.getByRole('button', { name: tr('recipes.bulkDelete.action') }));
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getAllByRole('listitem')).toHaveLength(5);
+      expect(dialog).toHaveTextContent(tr('recipes.bulkDelete.more.other', { count: 2 }));
+    });
+
+    it.each([
+      ['a backend message', () => jsonResponse({ success: false, error: 'No recipes selected' }, 400), 'No recipes selected'],
+      ['other errors', () => jsonResponse({}, 500), tr('recipes.bulkDelete.failed')],
+      ['network failures', () => { throw new TypeError('offline'); }, tr('recipes.delete.network')],
+    ])('keeps the dialog open and explains %s', async (_label, respond, message) => {
+      const { user } = setup(bulkReply(respond as () => Response));
+      const dialog = await selectAndConfirm(user, ['Pancakes']);
+      await user.click(within(dialog).getByRole('button', { name: tr('common.delete') }));
+      expect(await within(dialog).findByText(message)).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Pancakes', hidden: true })).toBeInTheDocument();
+    });
+
+    it('redirects to login when the session expired', async () => {
+      const { user } = setup(bulkReply(() => jsonResponse({}, 401)));
+      const dialog = await selectAndConfirm(user, ['Pancakes']);
+      await user.click(within(dialog).getByRole('button', { name: tr('common.delete') }));
+      await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/login?callbackUrl=/recipes'));
+    });
+
+    it('cannot start selecting while offline', async () => {
+      vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+      setup();
+      await loadedTitle();
+      expect(screen.getByRole('button', { name: tr('recipes.select.start') })).toBeDisabled();
+    });
+  });
+
   describe('card actions', () => {
     it('opens the editor', async () => {
       const { user } = setup();

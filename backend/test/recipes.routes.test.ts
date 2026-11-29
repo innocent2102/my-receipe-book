@@ -333,6 +333,61 @@ describe('DELETE /api/recipes/:id', () => {
   });
 });
 
+describe('POST /api/recipes/bulk-delete', () => {
+  const bulkDelete = (user: string, body: unknown) =>
+    api.post('/api/recipes/bulk-delete').set(asUser(user)).send(body as object);
+
+  it('deletes the owned recipes and reports the rest as not found', async () => {
+    insertImage('photo.png');
+    insertImage('kept.png');
+    const one = await createRecipe(api, USER_A, { imageUrl: '/api/images/photo.png' });
+    const two = await createRecipe(api, USER_A, { imageUrl: '/api/images/photo.png' });
+    const kept = await createRecipe(api, USER_A, { imageUrl: '/api/images/kept.png' });
+    const foreign = await createRecipe(api, USER_B);
+    insertRecipeRow({ id: 'legacy', userId: null });
+
+    const res = await bulkDelete(USER_A, { ids: [one.id, two.id, ` ${one.id} `, foreign.id, 'legacy', 'missing', 7, ''] });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      success: true,
+      data: { deleted: [one.id, two.id, 'legacy'], notFound: [foreign.id, 'missing'] },
+    });
+    const remaining = (db().prepare('SELECT id FROM recipes ORDER BY id').all() as { id: string }[]).map((r) => r.id);
+    expect(remaining.sort()).toEqual([kept.id, foreign.id].sort());
+    expect(imageExists('photo.png')).toBe(false);
+    expect(imageExists('kept.png')).toBe(true);
+    expect(db().prepare('SELECT COUNT(*) AS n FROM ingredients WHERE recipe_id IN (?, ?)').get(one.id, two.id)).toEqual({ n: 0 });
+  });
+
+  it.each([
+    ['a missing ids array', {}, 400, 'Expected an "ids" array'],
+    ['an empty selection', { ids: ['  ', 3] }, 400, 'No recipes selected'],
+    ['more than 500 ids', { ids: Array.from({ length: 501 }, (_, i) => `id-${i}`) }, 413, 'Too many recipes in one request (max 500).'],
+  ])('rejects %s', async (_label, body, status, error) => {
+    await createRecipe(api, USER_A);
+    const res = await bulkDelete(USER_A, body);
+    expect(res.status).toBe(status);
+    expect(res.body).toEqual({ success: false, error });
+    expect(db().prepare('SELECT COUNT(*) AS n FROM recipes').get()).toEqual({ n: 1 });
+  });
+
+  it('rolls back and reports a database failure', async () => {
+    const created = await createRecipe(api, USER_A);
+    const reported = vi.spyOn(logger, 'error').mockImplementationOnce(() => {});
+    db().exec(`CREATE TRIGGER fail_delete BEFORE DELETE ON recipes BEGIN SELECT RAISE(ABORT, 'locked'); END;`);
+    try {
+      const res = await bulkDelete(USER_A, { ids: [created.id] });
+      expect(res.status).toBe(500);
+      expect(res.body).toEqual({ success: false, error: 'Failed to delete recipes' });
+      expect(reported).toHaveBeenCalledWith('Failed to delete recipes', expect.objectContaining({ count: 1 }));
+    } finally {
+      db().exec('DROP TRIGGER fail_delete');
+    }
+    expect(findOwnedRecipeId(db(), created.id, USER_A)).toBe(created.id);
+  });
+});
+
 describe('POST /api/recipes/import', () => {
   it('imports the export envelope and counts skipped entries', async () => {
     const res = await api

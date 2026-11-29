@@ -734,4 +734,75 @@ router.delete('/:id', (req, res) => {
   return res.json({ success: true });
 });
 
+const MAX_BULK_DELETE = 500;
+
+/**
+ * Deletes several recipes at once. Uses POST because request bodies on DELETE are not
+ * reliably forwarded. Ids the user does not own (or that are already gone) are reported
+ * back as `notFound` rather than failing the whole request.
+ */
+router.post('/bulk-delete', (req, res) => {
+  if (!isDbAvailable()) {
+    return res.status(503).json({ success: false, error: 'Database unavailable' });
+  }
+
+  const userId = requireRecipeUser(req, res);
+  if (!userId) return;
+
+  const rawIds: unknown = req.body?.ids;
+  if (!Array.isArray(rawIds)) {
+    return res.status(400).json({ success: false, error: 'Expected an "ids" array' });
+  }
+
+  const ids = [
+    ...new Set(
+      rawIds
+        .filter((id): id is string => typeof id === 'string')
+        .map((id) => id.trim())
+        .filter(Boolean)
+    ),
+  ];
+  if (ids.length === 0) {
+    return res.status(400).json({ success: false, error: 'No recipes selected' });
+  }
+  if (ids.length > MAX_BULK_DELETE) {
+    return res.status(413).json({
+      success: false,
+      error: `Too many recipes in one request (max ${MAX_BULK_DELETE}).`,
+    });
+  }
+
+  const db = getDatabase() as Database;
+  const findOwned = db.prepare(
+    `SELECT image_url FROM recipes
+     WHERE id = ?
+       AND (user_id = ? OR user_id IS NULL OR user_id = '')`
+  );
+  const remove = db.prepare('DELETE FROM recipes WHERE id = ?');
+  const deleted: string[] = [];
+  const images: (string | null)[] = [];
+
+  try {
+    db.transaction(() => {
+      for (const id of ids) {
+        const row = findOwned.get(id, userId) as { image_url: string | null } | undefined;
+        if (!row) continue;
+        remove.run(id);
+        deleted.push(id);
+        images.push(row.image_url);
+      }
+    })();
+    for (const image of new Set(images)) deleteUnusedImage(db, image);
+  } catch (e) {
+    reportError(e, 'Failed to delete recipes', { count: ids.length });
+    return res.status(500).json({ success: false, error: 'Failed to delete recipes' });
+  }
+
+  const deletedSet = new Set(deleted);
+  return res.json({
+    success: true,
+    data: { deleted, notFound: ids.filter((id) => !deletedSet.has(id)) },
+  });
+});
+
 export default router;

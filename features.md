@@ -49,6 +49,11 @@ implementation so the list is easy to keep up to date.
 - **Edit a recipe** — the same form pre-filled with the current values
   (`frontend/src/app/recipes/[id]/edit/page.tsx`, shared `frontend/src/components/RecipeForm.tsx`).
 - **Delete a recipe** with a confirmation dialog that names the recipe.
+- **Bulk delete** — "Select" on the recipe list switches the cards to checkboxes; a bottom bar
+  shows the count, selects/clears every recipe matching the current search and deletes the
+  selection after a confirmation that lists the titles (`frontend/src/app/recipes/page.tsx`,
+  `RecipeCards` selection mode, `POST /api/recipes/bulk-delete`). Recipes the user cannot
+  delete are reported back as `notFound`; unused photos are cleaned up.
 - **Empty state** that offers both "create your first recipe" and "import from file".
 
 ## Ingredients & autocomplete
@@ -237,6 +242,7 @@ All backend routes require the proxy headers and operate on the current user onl
 | PUT | `/api/recipes/:id` | Update a recipe |
 | DELETE | `/api/recipes/:id` | Delete a recipe |
 | POST | `/api/recipes/import` | Bulk import (max 500, transactional) |
+| POST | `/api/recipes/bulk-delete` | Delete several recipes `{ ids }` (max 500, transactional) |
 | POST | `/api/recipes/from-url` | Build a recipe draft from a website link |
 | GET | `/api/ingredients` | Known ingredient names, optional `q` filter |
 | POST | `/api/ingredients` | Remember a new ingredient name |
