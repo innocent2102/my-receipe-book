@@ -9,6 +9,7 @@ import {
   loadRecipeDetail,
   type RecipeInput,
 } from './recipes.js';
+import { reportError } from '../logging/index.js';
 
 const router = Router();
 
@@ -92,7 +93,7 @@ router.post('/view/:token/import', (req, res) => {
   try {
     newId = createRecipeForUser(db, userId, recipe as RecipeInput);
   } catch (e) {
-    console.error('Failed to copy shared recipe:', e);
+    reportError(e, 'Failed to copy shared recipe');
     return res.status(500).json({ success: false, error: 'Failed to save recipe' });
   }
 

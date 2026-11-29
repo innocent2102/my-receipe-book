@@ -6,7 +6,9 @@ export class ImportError extends Error {
   constructor(
     message: string,
     public readonly status: number,
-    public readonly code: string
+    public readonly code: string,
+    /** Technical context for the logs; never sent to the client. */
+    public readonly details: Record<string, unknown> = {}
   ) {
     super(message);
     this.name = 'ImportError';
@@ -59,13 +61,18 @@ function isPrivateAddress(ip: string): boolean {
  */
 async function assertPublicUrl(url: URL): Promise<void> {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new ImportError('Only http and https links are supported', 400, 'unsupported_protocol');
+    throw new ImportError('Only http and https links are supported', 400, 'unsupported_protocol', {
+      protocol: url.protocol,
+    });
   }
 
   const literal = url.hostname.replace(/^\[|\]$/g, '');
   if (isIP(literal)) {
     if (isPrivateAddress(literal)) {
-      throw new ImportError('That address is not reachable', 400, 'blocked_address');
+      throw new ImportError('That address is not reachable', 400, 'blocked_address', {
+        host: url.hostname,
+        reason: 'private_ip_literal',
+      });
     }
     return;
   }
@@ -73,13 +80,31 @@ async function assertPublicUrl(url: URL): Promise<void> {
   let addresses: { address: string }[];
   try {
     addresses = await lookup(url.hostname, { all: true });
-  } catch {
-    throw new ImportError('Could not resolve that address', 400, 'dns_failed');
+  } catch (error) {
+    throw new ImportError('Could not resolve that address', 400, 'dns_failed', {
+      host: url.hostname,
+      cause: describeCause(error),
+    });
   }
 
   if (addresses.length === 0 || addresses.some((a) => isPrivateAddress(a.address))) {
-    throw new ImportError('That address is not reachable', 400, 'blocked_address');
+    throw new ImportError('That address is not reachable', 400, 'blocked_address', {
+      host: url.hostname,
+      reason: addresses.length === 0 ? 'no_addresses' : 'resolves_to_private_ip',
+    });
   }
+}
+
+/** Name, code and message of a low-level failure (and its cause), for the logs. */
+export function describeCause(error: unknown): Record<string, unknown> {
+  if (!(error instanceof Error)) return { message: String(error) };
+  const nested = (error as Error & { cause?: unknown }).cause;
+  return {
+    name: error.name,
+    code: (error as Error & { code?: unknown }).code,
+    message: error.message,
+    ...(nested instanceof Error ? { cause: describeCause(nested) } : {}),
+  };
 }
 
 /** Reads at most MAX_BYTES so a huge or endless response cannot exhaust memory. */
@@ -95,7 +120,9 @@ async function readCapped(res: Response): Promise<string> {
     size += value.length;
     if (size > MAX_BYTES) {
       await reader.cancel();
-      throw new ImportError('That page is too large to import', 413, 'too_large');
+      throw new ImportError('That page is too large to import', 413, 'too_large', {
+        limitBytes: MAX_BYTES,
+      });
     }
     chunks.push(value);
   }
@@ -107,6 +134,10 @@ export type FetchedPage = {
   html: string;
   /** Final URL after redirects, used as the recipe source. */
   url: string;
+  status: number;
+  contentType: string;
+  redirects: number;
+  bytes: number;
 };
 
 /** Downloads a page, validating the target before every redirect hop. */
@@ -134,14 +165,24 @@ export async function fetchPage(rawUrl: string): Promise<FetchedPage> {
           'Accept-Language': 'en,pl;q=0.9',
         },
       });
-    } catch {
-      throw new ImportError('Could not open that page', 502, 'fetch_failed');
+    } catch (error) {
+      const timedOut = error instanceof Error && error.name === 'TimeoutError';
+      throw new ImportError('Could not open that page', 502, 'fetch_failed', {
+        url: url.toString(),
+        reason: timedOut ? 'timeout' : 'network_error',
+        ...(timedOut ? { timeoutMs: TIMEOUT_MS } : {}),
+        cause: describeCause(error),
+      });
     }
 
     if (res.status >= 300 && res.status < 400) {
       const location = res.headers.get('location');
       if (!location) {
-        throw new ImportError('Could not open that page', 502, 'fetch_failed');
+        throw new ImportError('Could not open that page', 502, 'fetch_failed', {
+          url: url.toString(),
+          httpStatus: res.status,
+          reason: 'redirect_without_location',
+        });
       }
       url = new URL(location, url);
       continue;
@@ -151,17 +192,32 @@ export async function fetchPage(rawUrl: string): Promise<FetchedPage> {
       throw new ImportError(
         res.status === 404 ? 'That page was not found' : 'Could not open that page',
         res.status === 404 ? 404 : 502,
-        'fetch_failed'
+        'fetch_failed',
+        { url: url.toString(), httpStatus: res.status, reason: 'http_error', redirects: hop }
       );
     }
 
     const contentType = res.headers.get('content-type') ?? '';
     if (contentType && !/text\/html|application\/xhtml|text\/plain/i.test(contentType)) {
-      throw new ImportError('That link is not a web page', 415, 'unsupported_content');
+      throw new ImportError('That link is not a web page', 415, 'unsupported_content', {
+        url: url.toString(),
+        contentType,
+      });
     }
 
-    return { html: await readCapped(res), url: url.toString() };
+    const html = await readCapped(res);
+    return {
+      html,
+      url: url.toString(),
+      status: res.status,
+      contentType,
+      redirects: hop,
+      bytes: Buffer.byteLength(html),
+    };
   }
 
-  throw new ImportError('That page redirects too many times', 502, 'too_many_redirects');
+  throw new ImportError('That page redirects too many times', 502, 'too_many_redirects', {
+    url: url.toString(),
+    maxRedirects: MAX_REDIRECTS,
+  });
 }

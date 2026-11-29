@@ -99,6 +99,16 @@ variables on Railway in production):
 Traces are sampled at 100% locally and 10% in production. The release is taken from
 `SENTRY_RELEASE` or Railway's `RAILWAY_GIT_COMMIT_SHA`.
 
+### Logging
+
+The backend logs structured JSON with [Pino](https://getpino.io) through `backend/src/logging/`
+(`logger` for entries, `reportError` for unexpected errors). Set `LOG_LEVEL`
+(`debug`, `info` — default, `warn`, `error`, `silent`). Locally the output is pretty-printed; in
+production it is one JSON object per line, and with a Sentry DSN set the entries also appear in
+Sentry → Logs. Recipe URL imports log `recipe_import.succeeded`, `recipe_import.failed` and
+`recipe_import.ai_fallback` with the details needed to see why a page could not be imported —
+search for those messages to improve the import layer.
+
 ### Testing
 
 Unit tests use [Vitest](https://vitest.dev). Backend tests (`backend/test/`) run the routers with

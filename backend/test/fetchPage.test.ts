@@ -49,6 +49,7 @@ describe('fetchPage - URL validation', () => {
       expect(await importError(fetchPage(url))).toMatchObject({
         status: 400,
         code: 'unsupported_protocol',
+        details: { protocol: new URL(url).protocol },
       });
       expect(fetchMock).not.toHaveBeenCalled();
     }
@@ -96,20 +97,25 @@ describe('fetchPage - URL validation', () => {
     ]);
     expect(await importError(fetchPage('http://localhost.example/'))).toMatchObject({
       code: 'blocked_address',
+      details: { host: 'localhost.example', reason: 'resolves_to_private_ip' },
     });
     expect(lookupMock).toHaveBeenCalledWith('localhost.example', { all: true });
   });
 
   it('blocks host names that resolve to nothing', async () => {
     lookupMock.mockResolvedValue([]);
-    expect(await importError(fetchPage('https://example.com/'))).toMatchObject({ code: 'blocked_address' });
+    expect(await importError(fetchPage('https://example.com/'))).toMatchObject({
+      code: 'blocked_address',
+      details: { reason: 'no_addresses' },
+    });
   });
 
   it('reports DNS failures', async () => {
-    lookupMock.mockRejectedValue(new Error('ENOTFOUND'));
+    lookupMock.mockRejectedValue(Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' }));
     expect(await importError(fetchPage('https://nope.invalid/'))).toMatchObject({
       status: 400,
       code: 'dns_failed',
+      details: { host: 'nope.invalid', cause: { code: 'ENOTFOUND', message: 'getaddrinfo ENOTFOUND' } },
     });
   });
 });
@@ -120,6 +126,10 @@ describe('fetchPage - downloading', () => {
     await expect(fetchPage('  https://example.com/r  ')).resolves.toEqual({
       html: '<h1>Hi</h1>',
       url: 'https://example.com/r',
+      status: 200,
+      contentType: 'text/html; charset=utf-8',
+      redirects: 0,
+      bytes: 11,
     });
 
     const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
@@ -134,9 +144,10 @@ describe('fetchPage - downloading', () => {
       .mockResolvedValueOnce(redirect('https://other.example/final'))
       .mockResolvedValueOnce(htmlResponse('done'));
 
-    await expect(fetchPage('https://example.com/start')).resolves.toEqual({
+    await expect(fetchPage('https://example.com/start')).resolves.toMatchObject({
       html: 'done',
       url: 'https://other.example/final',
+      redirects: 2,
     });
     expect(lookupMock).toHaveBeenCalledTimes(3);
   });
@@ -152,6 +163,7 @@ describe('fetchPage - downloading', () => {
     expect(await importError(fetchPage('https://example.com/'))).toMatchObject({
       status: 502,
       code: 'fetch_failed',
+      details: { httpStatus: 302, reason: 'redirect_without_location' },
     });
   });
 
@@ -160,15 +172,31 @@ describe('fetchPage - downloading', () => {
     expect(await importError(fetchPage('https://example.com/'))).toMatchObject({
       status: 502,
       code: 'too_many_redirects',
+      details: { maxRedirects: 5 },
     });
     expect(fetchMock).toHaveBeenCalledTimes(6);
   });
 
   it('maps network errors to fetch_failed', async () => {
-    fetchMock.mockRejectedValue(new TypeError('network down'));
+    fetchMock.mockRejectedValue(
+      new TypeError('fetch failed', { cause: Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }) })
+    );
     expect(await importError(fetchPage('https://example.com/'))).toMatchObject({
       status: 502,
       code: 'fetch_failed',
+      details: {
+        url: 'https://example.com/',
+        reason: 'network_error',
+        cause: { name: 'TypeError', message: 'fetch failed', cause: { code: 'ECONNREFUSED' } },
+      },
+    });
+  });
+
+  it('reports timeouts separately', async () => {
+    fetchMock.mockRejectedValue(new DOMException('The operation timed out', 'TimeoutError'));
+    expect(await importError(fetchPage('https://example.com/'))).toMatchObject({
+      code: 'fetch_failed',
+      details: { reason: 'timeout', timeoutMs: 10_000 },
     });
   });
 
@@ -181,6 +209,7 @@ describe('fetchPage - downloading', () => {
     expect(await importError(fetchPage('https://example.com/'))).toMatchObject({
       status,
       code: 'fetch_failed',
+      details: { httpStatus: upstream, reason: 'http_error' },
     });
   });
 
@@ -191,6 +220,7 @@ describe('fetchPage - downloading', () => {
     expect(await importError(fetchPage('https://example.com/a.pdf'))).toMatchObject({
       status: 415,
       code: 'unsupported_content',
+      details: { contentType: 'application/pdf' },
     });
   });
 
@@ -212,6 +242,7 @@ describe('fetchPage - downloading', () => {
     expect(await importError(fetchPage('https://example.com/'))).toMatchObject({
       status: 413,
       code: 'too_large',
+      details: { limitBytes: 2 * 1024 * 1024 },
     });
   });
 });

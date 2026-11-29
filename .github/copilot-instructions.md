@@ -62,5 +62,8 @@ written and the whole suite passes.
 - Every backend route resolves the user with `requireRecipeUser` and scopes its queries to that
   user id; legacy rows with a `NULL`/empty `user_id` stay visible.
 - Use parameterized SQL statements and validate/normalize untrusted input before writing.
+- Backend code never calls `console.*` or Sentry directly: log through `logger` and report
+  unexpected errors with `reportError` from `backend/src/logging/` (the only place that knows
+  Pino/Sentry). Recipe-import outcomes must keep logging enough detail to explain a failure.
 - Validate changes with `npx tsc --noEmit` and `npx next lint` in `frontend/`, and
   `npx tsc --noEmit` in `backend/`, and run `npm test` from the repository root.

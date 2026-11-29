@@ -1,7 +1,7 @@
 import { ImportError } from './fetchPage.js';
 import { extractRecipeFromMarkup } from './htmlHeuristics.js';
 import { parseIngredientLines } from './ingredientParser.js';
-import { extractJsonLdBlocks, extractRecipeMicrodata, localName } from './microdata.js';
+import { extractRecipeMicrodata, localName, scanJsonLd, type JsonLdScan } from './microdata.js';
 
 /** The draft handed back to the user for review; mirrors RecipeInput. */
 export type RecipeDraft = {
@@ -219,7 +219,54 @@ function parseImageUrl(value: unknown, sourceUrl: string): string | undefined {
   return undefined;
 }
 
-/** Shared tail of both extractors: a total-only time still has to add up correctly. */
+/** Which strategy produced a draft. */
+export type ExtractionMethod = 'json-ld' | 'microdata' | 'markup';
+
+/** One strategy's verdict on a page; rejected attempts say why, for the import logs. */
+export type ExtractionAttempt = {
+  method: ExtractionMethod;
+  outcome: 'succeeded' | 'rejected';
+  reason?: string;
+  details?: Record<string, unknown>;
+};
+
+/** Facts about the page that explain why a strategy did or did not find a recipe. */
+export type PageDiagnostics = {
+  htmlBytes: number;
+  title?: string;
+  lang?: string;
+  jsonLdBlocks: number;
+  invalidJsonLdBlocks: number;
+  /** Distinct schema.org types published in JSON-LD (e.g. Article, BreadcrumbList). */
+  schemaTypes: string[];
+  hasOpenGraphImage: boolean;
+};
+
+/** How complete a successful draft is - shows where the extractors can improve. */
+export type DraftQuality = {
+  ingredientCount: number;
+  instructionCount: number;
+  /** Lines the ingredient parser could not split into amount/unit/name. */
+  ingredientsWithoutQuantity: number;
+  ingredientsWithoutQuantitySample: string[];
+  missingFields: string[];
+};
+
+export type PageAnalysis = {
+  draft: RecipeDraft | null;
+  method?: ExtractionMethod;
+  attempts: ExtractionAttempt[];
+  page: PageDiagnostics;
+  imageSource?: 'structured' | 'open-graph';
+};
+
+type TierResult = { draft: RecipeDraft } | { reason: string; details?: Record<string, unknown> };
+
+const MAX_SCHEMA_TYPES = 20;
+const MAX_SAMPLE = 20;
+const MAX_FIELD_NAMES = 40;
+
+/** Shared tail of all extractors: a total-only time still has to add up correctly. */
 function buildDraft(parts: {
   title: string;
   description?: string;
@@ -233,37 +280,52 @@ function buildDraft(parts: {
   videoUrl?: string;
   imageUrl?: string;
   sourceUrl: string;
-}): RecipeDraft | null {
+}): TierResult {
   const ingredients = parseIngredientLines(parts.ingredientLines.slice(0, MAX_INGREDIENTS));
-  // A title alone is not a recipe; returning null lets the next extractor try the page.
-  if (ingredients.length === 0 && parts.instructions.length === 0) return null;
+  // A title alone is not a recipe; rejecting lets the next extractor try the page.
+  if (ingredients.length === 0 && parts.instructions.length === 0) {
+    return {
+      reason: 'no_ingredients_or_instructions',
+      details: {
+        title: parts.title,
+        ingredientLines: parts.ingredientLines.length,
+        instructions: parts.instructions.length,
+      },
+    };
+  }
 
   return {
-    title: parts.title,
-    description: parts.description || undefined,
-    ingredients,
-    instructions: parts.instructions,
-    prepTime: parts.prepTime,
-    // Only a total time was published: record it as cook time so the totals still add up.
-    cookTime: parts.cookTime ?? (parts.prepTime === undefined ? parts.totalTime : undefined),
-    servings: parts.servings,
-    tags: parts.tags.length > 0 ? parts.tags : undefined,
-    videoUrl: parts.videoUrl,
-    imageUrl: parts.imageUrl,
-    sourceUrl: parts.sourceUrl,
+    draft: {
+      title: parts.title,
+      description: parts.description || undefined,
+      ingredients,
+      instructions: parts.instructions,
+      prepTime: parts.prepTime,
+      // Only a total time was published: record it as cook time so the totals still add up.
+      cookTime: parts.cookTime ?? (parts.prepTime === undefined ? parts.totalTime : undefined),
+      servings: parts.servings,
+      tags: parts.tags.length > 0 ? parts.tags : undefined,
+      videoUrl: parts.videoUrl,
+      imageUrl: parts.imageUrl,
+      sourceUrl: parts.sourceUrl,
+    },
   };
 }
 
-function draftFromJsonLd(html: string, sourceUrl: string): RecipeDraft | null {
+function draftFromJsonLd(blocks: unknown[], sourceUrl: string): TierResult {
+  if (blocks.length === 0) return { reason: 'no_json_ld' };
+
   let node: Record<string, unknown> | null = null;
-  for (const block of extractJsonLdBlocks(html)) {
+  for (const block of blocks) {
     node = findRecipeNode(block);
     if (node) break;
   }
-  if (!node) return null;
+  if (!node) return { reason: 'no_recipe_node', details: { blocks: blocks.length } };
 
   const title = toText(node.name ?? node.headline);
-  if (!title) return null;
+  if (!title) {
+    return { reason: 'missing_title', details: { fields: Object.keys(node).slice(0, MAX_FIELD_NAMES) } };
+  }
 
   return buildDraft({
     title,
@@ -287,13 +349,15 @@ function draftFromJsonLd(html: string, sourceUrl: string): RecipeDraft | null {
   });
 }
 
-function draftFromMicrodata(html: string, sourceUrl: string): RecipeDraft | null {
+function draftFromMicrodata(html: string, sourceUrl: string): TierResult {
   const props = extractRecipeMicrodata(html);
-  if (!props) return null;
+  if (!props) return { reason: 'no_recipe_scope' };
 
   const first = (key: string) => props[key]?.[0];
   const title = toText(first('name'));
-  if (!title) return null;
+  if (!title) {
+    return { reason: 'missing_title', details: { fields: Object.keys(props).slice(0, MAX_FIELD_NAMES) } };
+  }
 
   const rawSteps = props.recipeInstructions ?? [];
   const ingredientLines = (props.recipeIngredient ?? props.ingredients ?? [])
@@ -333,9 +397,9 @@ function draftFromMicrodata(html: string, sourceUrl: string): RecipeDraft | null
 }
 
 /** Falls back to the page's own markup for sites that publish no structured data. */
-function draftFromMarkup(html: string, sourceUrl: string): RecipeDraft | null {
+function draftFromMarkup(html: string, sourceUrl: string): TierResult {
   const found = extractRecipeFromMarkup(html);
-  if (!found) return null;
+  if (!found) return { reason: 'no_recipe_markup' };
 
   return buildDraft({
     title: found.title,
@@ -349,23 +413,99 @@ function draftFromMarkup(html: string, sourceUrl: string): RecipeDraft | null {
   });
 }
 
+/** Collects every `@type` published in JSON-LD, so logs show what the page did describe. */
+function collectSchemaTypes(value: unknown, found: Set<string>, depth = 0): void {
+  if (depth > 6 || found.size >= MAX_SCHEMA_TYPES || value === null || typeof value !== 'object') {
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const entry of value) collectSchemaTypes(entry, found, depth + 1);
+    return;
+  }
+  const node = value as Record<string, unknown>;
+  for (const type of asArray(node['@type'])) {
+    if (typeof type === 'string' && found.size < MAX_SCHEMA_TYPES) found.add(localName(type));
+  }
+  for (const child of Object.values(node)) collectSchemaTypes(child, found, depth + 1);
+}
+
+function describePage(html: string, scan: JsonLdScan): PageDiagnostics {
+  const schemaTypes = new Set<string>();
+  collectSchemaTypes(scan.blocks, schemaTypes);
+  const title = toText(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]).slice(0, 200);
+
+  return {
+    htmlBytes: Buffer.byteLength(html),
+    title: title || undefined,
+    lang: html.match(/<html[^>]*\slang=["']?([\w-]+)/i)?.[1],
+    jsonLdBlocks: scan.total,
+    invalidJsonLdBlocks: scan.invalid,
+    schemaTypes: [...schemaTypes],
+    hasOpenGraphImage: readOpenGraphImage(html) !== undefined,
+  };
+}
+
 /**
  * Maps a page to our draft shape, preferring JSON-LD, then microdata, then the page's
- * own markup. Returns null when none of them yield a recipe - the point where an AI
- * extractor would be plugged in.
+ * own markup, and records why each strategy did or did not match. A null draft is the
+ * point where an AI extractor takes over.
  */
-export function extractRecipeDraft(html: string, sourceUrl: string): RecipeDraft | null {
-  const draft =
-    draftFromJsonLd(html, sourceUrl) ??
-    draftFromMicrodata(html, sourceUrl) ??
-    draftFromMarkup(html, sourceUrl);
+export function analyzeRecipePage(html: string, sourceUrl: string): PageAnalysis {
+  const scan = scanJsonLd(html);
+  const page = describePage(html, scan);
+  const attempts: ExtractionAttempt[] = [];
+  const tiers: [ExtractionMethod, () => TierResult][] = [
+    ['json-ld', () => draftFromJsonLd(scan.blocks, sourceUrl)],
+    ['microdata', () => draftFromMicrodata(html, sourceUrl)],
+    ['markup', () => draftFromMarkup(html, sourceUrl)],
+  ];
 
-  // Structured data does not always name a photo, but the page's social preview does.
-  if (draft && !draft.imageUrl) {
-    draft.imageUrl = parseImageUrl(readOpenGraphImage(html), sourceUrl);
+  for (const [method, run] of tiers) {
+    const result = run();
+    if (!('draft' in result)) {
+      attempts.push({ method, outcome: 'rejected', reason: result.reason, details: result.details });
+      continue;
+    }
+
+    attempts.push({ method, outcome: 'succeeded' });
+    const { draft } = result;
+    let imageSource: PageAnalysis['imageSource'] = draft.imageUrl ? 'structured' : undefined;
+    // Structured data does not always name a photo, but the page's social preview does.
+    if (!draft.imageUrl) {
+      draft.imageUrl = parseImageUrl(readOpenGraphImage(html), sourceUrl);
+      if (draft.imageUrl) imageSource = 'open-graph';
+    }
+    return { draft, method, attempts, page, imageSource };
   }
 
-  return draft;
+  return { draft: null, attempts, page };
+}
+
+/** Convenience wrapper when only the draft matters. */
+export function extractRecipeDraft(html: string, sourceUrl: string): RecipeDraft | null {
+  return analyzeRecipePage(html, sourceUrl).draft;
+}
+
+/** Measures how much of a draft was filled in, to spot weak extraction in the logs. */
+export function assessDraft(draft: RecipeDraft): DraftQuality {
+  const withoutQuantity = draft.ingredients.filter((item) => item.amount === 0 && !item.unit);
+  const missingFields = [
+    !draft.description && 'description',
+    draft.prepTime === undefined && draft.cookTime === undefined && 'time',
+    draft.servings === undefined && 'servings',
+    !draft.imageUrl && 'imageUrl',
+    !draft.tags?.length && 'tags',
+    draft.ingredients.length === 0 && 'ingredients',
+    draft.instructions.length === 0 && 'instructions',
+  ].filter((field): field is string => Boolean(field));
+
+  return {
+    ingredientCount: draft.ingredients.length,
+    instructionCount: draft.instructions.length,
+    ingredientsWithoutQuantity: withoutQuantity.length,
+    ingredientsWithoutQuantitySample: withoutQuantity.slice(0, MAX_SAMPLE).map((item) => item.name),
+    missingFields,
+  };
 }
 
 function readOpenGraphImage(html: string): string | undefined {

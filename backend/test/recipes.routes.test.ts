@@ -5,6 +5,7 @@ vi.mock('dns/promises', () => {
   return { lookup, default: { lookup } };
 });
 
+import { logger } from '../src/logging/index.js';
 import {
   createRecipeForUser,
   findOwnedRecipeId,
@@ -418,7 +419,7 @@ describe('POST /api/recipes/from-url', () => {
       },
     });
     fetchMock.mockResolvedValue(new Response(broken, { headers: { 'content-type': 'text/html' } }));
-    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    vi.spyOn(logger, 'error').mockImplementationOnce(() => {});
 
     const res = await api
       .post('/api/recipes/from-url')

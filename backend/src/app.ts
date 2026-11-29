@@ -1,7 +1,7 @@
-import * as Sentry from '@sentry/node';
 import express from 'express';
 import cors from 'cors';
 import { isDbAvailable } from './database.js';
+import { errorMiddleware } from './logging/index.js';
 import recipesRouter from './routes/recipes.js';
 import ingredientsRouter from './routes/ingredients.js';
 import tagsRouter from './routes/tags.js';
@@ -37,7 +37,8 @@ export function createApp() {
   app.use('/api/share', shareRouter);
   app.use('/api/images', imagesRouter);
 
-  Sentry.setupExpressErrorHandler(app);
+  // Reports to Sentry through reportError, so Sentry's own handler is not needed.
+  app.use(errorMiddleware);
 
   return app;
 }

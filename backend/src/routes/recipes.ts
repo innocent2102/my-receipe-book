@@ -6,6 +6,7 @@ import { rememberIngredientNames } from '../ingredientCatalog.js';
 import { rememberTags } from '../tagCatalog.js';
 import { importRecipeFromUrl, isImportError } from '../recipeImport/index.js';
 import { deleteUnusedImage, imageIdFromUrl } from './images.js';
+import { logger, reportError } from '../logging/index.js';
 
 const router = Router();
 
@@ -509,7 +510,7 @@ router.post('/', (req, res) => {
   try {
     recipeId = db.transaction(() => insertRecipe(db, statements, userId, normalized))();
   } catch (e) {
-    console.error('Failed to save recipe:', e);
+    reportError(e, 'Failed to save recipe');
     return res.status(500).json({ success: false, error: 'Failed to save recipe' });
   }
 
@@ -522,6 +523,14 @@ const MAX_IMPORT_RECIPES = 500;
 const urlImportHits = new Map<string, number[]>();
 const URL_IMPORT_WINDOW_MS = 60_000;
 const URL_IMPORT_LIMIT = 10;
+
+function hostOfUrl(url: string): string | undefined {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return undefined;
+  }
+}
 
 function urlImportAllowed(userId: string): boolean {
   const now = Date.now();
@@ -551,6 +560,7 @@ router.post('/from-url', async (req, res) => {
   }
 
   if (!urlImportAllowed(userId)) {
+    logger.warn('recipe_import.rate_limited', { host: hostOfUrl(url) });
     return res.status(429).json({
       success: false,
       error: 'Too many imports in a short time. Try again in a minute.',
@@ -565,7 +575,7 @@ router.post('/from-url', async (req, res) => {
     if (isImportError(e)) {
       return res.status(e.status).json({ success: false, error: e.message, code: e.code });
     }
-    console.error('Failed to import recipe from url:', e);
+    // Already logged and reported by importRecipeFromUrl.
     return res
       .status(500)
       .json({ success: false, error: 'Failed to import the recipe', code: 'unknown' });
@@ -636,7 +646,7 @@ router.post('/import', (req, res) => {
       }
     })();
   } catch (e) {
-    console.error('Failed to import recipes:', e);
+    reportError(e, 'Failed to import recipes');
     return res.status(500).json({ success: false, error: 'Failed to import recipes' });
   }
 
@@ -683,7 +693,7 @@ router.put('/:id', (req, res) => {
       deleteUnusedImage(db, previousImage);
     }
   } catch (e) {
-    console.error('Failed to update recipe:', e);
+    reportError(e, 'Failed to update recipe');
     return res.status(500).json({ success: false, error: 'Failed to update recipe' });
   }
 

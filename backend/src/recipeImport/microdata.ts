@@ -140,19 +140,34 @@ export function extractRecipeMicrodata(html: string): Record<string, string[]> |
   return null;
 }
 
-/** Pulls `application/ld+json` payloads out of a document. */
-export function extractJsonLdBlocks(html: string): unknown[] {
+export type JsonLdScan = {
+  blocks: unknown[];
+  /** Non-empty `ld+json` scripts found on the page. */
+  total: number;
+  /** Scripts that stayed unparseable even after the lenient repair. */
+  invalid: number;
+};
+
+/** Pulls `application/ld+json` payloads out of a document, counting broken ones. */
+export function scanJsonLd(html: string): JsonLdScan {
   const $ = cheerio.load(html);
-  const blocks: unknown[] = [];
+  const scan: JsonLdScan = { blocks: [], total: 0, invalid: 0 };
 
   $('script[type="application/ld+json"]').each((_, el) => {
     const raw = $(el).text().trim().replace(/^<!\[CDATA\[|\]\]>$/g, '');
     if (!raw) return;
+    scan.total += 1;
     const parsed = parseLenientJson(raw);
-    if (parsed !== undefined) blocks.push(parsed);
+    if (parsed === undefined) scan.invalid += 1;
+    else scan.blocks.push(parsed);
   });
 
-  return blocks;
+  return scan;
+}
+
+/** Pulls `application/ld+json` payloads out of a document. */
+export function extractJsonLdBlocks(html: string): unknown[] {
+  return scanJsonLd(html).blocks;
 }
 
 /**

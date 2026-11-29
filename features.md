@@ -168,6 +168,24 @@ implementation so the list is easy to keep up to date.
 - **Safe fetching** — http(s) only, private and loopback addresses rejected (also after each
   redirect), with timeout and response-size limits and a per-user rate limit.
 - **Source link** stored with the imported recipe and shown on the recipe page.
+- **Import diagnostics** — every URL import is logged (`backend/src/recipeImport/index.ts`):
+  - `recipe_import.succeeded` (info): which tier found the recipe (`json-ld`, `microdata`,
+    `markup` or `ai`), whether it was structured, fetch facts (final URL, status, content type,
+    redirects, bytes), page facts (title, `lang`, JSON-LD block count, broken blocks, schema.org
+    types present), image source (`structured`/`open-graph`) and quality (ingredient/step
+    counts, ingredient lines the parser could not quantify, missing fields).
+  - `recipe_import.failed` (warn; unexpected errors are reported as errors): the stage (`fetch`,
+    `extract`, `ai`), error code, technical `details` (HTTP status, DNS/network cause, timeout,
+    content type, size limit, redirect count) and each tier's rejection reason
+    (`no_json_ld`, `no_recipe_node`, `missing_title` with the fields that were present,
+    `no_ingredients_or_instructions`, `no_recipe_scope`, `no_recipe_markup`).
+  - `recipe_import.ai_fallback` (info): logged whenever a page had no usable structure and the
+    AI extractor ran, with its name, outcome (`succeeded`/`returned_nothing`/`failed`), duration
+    and error. AI failures still end as `no_recipe_found`, never a 500.
+  - `recipe_import.rate_limited` (warn).
+- **AI extractor seam** — `importRecipeFromUrl(url, { aiExtractor })` accepts an
+  `AiRecipeExtractor` (`name` + `extract({ html, url, analysis })`) that runs only when every
+  deterministic tier fails. None is configured yet.
 
 ## Offline support (PWA)
 
@@ -263,7 +281,15 @@ The matching Next.js proxy routes live in `frontend/src/app/api/`.
 - **Automated tests** — Vitest unit and API tests (`backend/test/`, `frontend/test/`), run with
   `npm test` from the repository root.
 - **Error monitoring** with Sentry: errors, tracing, logs and (frontend) Session Replay. The backend
-  is initialised by `backend/src/instrument.ts` (loaded with `node --import`) plus
-  `Sentry.setupExpressErrorHandler` in `backend/src/app.ts`; the frontend by
+  is initialised by `backend/src/instrument.ts` (loaded with `node --import`, includes
+  `Sentry.pinoIntegration` so log entries become Sentry Logs); unexpected errors reach Sentry
+  through `reportError`. The frontend by
   `frontend/src/instrumentation-client.ts`, `instrumentation.ts`, `sentry.{server,edge}.config.ts`,
   `app/global-error.tsx` and `withSentryConfig` in `next.config.js`. Disabled when no DSN is set.
+- **Logging & error handling service** (`backend/src/logging/`) — structured JSON logs via Pino.
+  `logger.ts` is the only file that knows the provider (swap it there); everything else uses the
+  `Logger` interface (`logger.info/warn/error/debug`, `child`). `reportError(error, message,
+  context)` logs and captures unexpected errors in one place, and `errorMiddleware` (last in
+  `backend/src/app.ts`) answers malformed bodies with a JSON `400`/`413` and everything else with
+  a reported `500`. Level from `LOG_LEVEL` (default `info`, silent in tests); pretty output in
+  development when `pino-pretty` is installed. User ids are not logged.

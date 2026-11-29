@@ -94,6 +94,16 @@ describe('authentication', () => {
   });
 });
 
+it('answers malformed JSON with a JSON 400', async () => {
+  const res = await api
+    .post('/api/recipes')
+    .set(asUser('alice'))
+    .set('content-type', 'application/json')
+    .send('{not json');
+  expect(res.status).toBe(400);
+  expect(res.body).toEqual({ success: false, error: 'Invalid request body' });
+});
+
 it('accepts JSON bodies larger than the 100kb default', async () => {
   const recipes = Array.from({ length: 300 }, (_, i) => ({ title: `Recipe ${i}`, description: 'x'.repeat(1000) }));
   const res = await api.post('/api/recipes/import').set(asUser('bulk')).send({ recipes });
