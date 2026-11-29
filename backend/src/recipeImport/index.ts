@@ -17,6 +17,11 @@ export { createAiRecipeExtractor, type AiExtraction, type AiRecipeExtractor } fr
 
 export type ImportOptions = {
   aiExtractor?: AiRecipeExtractor;
+  /**
+   * The user saw the regular result and asked for the AI to read the page again, so the AI
+   * runs even when the structured data looked complete, and its draft replaces that one.
+   */
+  forceAi?: boolean;
   /** Extra fields added to every import log entry. */
   context?: LogContext;
 };
@@ -35,7 +40,9 @@ export type FallbackReason =
   | 'no_recipe_structure'
   | 'invalid_json_ld'
   | 'missing_ingredients'
-  | 'missing_instructions';
+  | 'missing_instructions'
+  /** The user asked for the AI after seeing the regular import. */
+  | 'user_requested';
 
 type Stage = 'fetch' | 'extract' | 'ai';
 
@@ -103,12 +110,22 @@ export function mergeDrafts(structured: RecipeDraft | null, ai: RecipeDraft): Re
   };
 }
 
-function aiUnavailable(): ImportError {
+function aiUnavailable(details?: Record<string, unknown>): ImportError {
   return new ImportError(
     'The recipe could not be read automatically right now. Please try again later.',
     503,
-    'ai_unavailable'
+    'ai_unavailable',
+    details
   );
+}
+
+/** What the import without AI produced - with a user request, the result they were unhappy with. */
+function regularResult(analysis: PageAnalysis) {
+  return {
+    method: analysis.method,
+    fallbackReason: fallbackReasonFor(analysis),
+    quality: analysis.draft ? assessDraft(analysis.draft) : undefined,
+  };
 }
 
 type AiRun = { draft: RecipeDraft | null; attempt: AiAttempt; error?: ImportError };
@@ -183,7 +200,8 @@ async function runAiExtractor(
  */
 export async function importRecipe(url: string, options: ImportOptions = {}): Promise<ImportResult> {
   const startedAt = performance.now();
-  const base: LogContext = { ...options.context, url, host: hostOf(url) };
+  const forced = options.forceAi === true;
+  const base: LogContext = { ...options.context, url, host: hostOf(url), aiRequested: forced };
   let stage: Stage = 'fetch';
   let page: FetchedPage | undefined;
   let analysis: PageAnalysis | undefined;
@@ -197,15 +215,23 @@ export async function importRecipe(url: string, options: ImportOptions = {}): Pr
     const structured = analysis.draft;
     let draft: RecipeDraft | null = structured;
     let method: ImportMethod | undefined = analysis.method;
-    const fallbackReason = fallbackReasonFor(analysis);
+    const fallbackReason = forced ? 'user_requested' : fallbackReasonFor(analysis);
+
+    if (forced && !options.aiExtractor) {
+      stage = 'ai';
+      throw aiUnavailable({ reason: 'ai_not_configured' });
+    }
 
     if (fallbackReason && options.aiExtractor) {
       stage = 'ai';
-      const run = await runAiExtractor(options.aiExtractor, fallbackReason, page, analysis);
+      // On request the model reads the page fresh instead of being steered by the draft the user rejected.
+      const aiInput = forced ? { ...analysis, draft: null } : analysis;
+      const run = await runAiExtractor(options.aiExtractor, fallbackReason, page, aiInput);
       ai = run.attempt;
       logger.info('recipe_import.ai_fallback', {
         ...base,
         ai,
+        regular: forced ? regularResult(analysis) : undefined,
         fetch: fetchSummary(page),
         page: analysis.page,
         attempts: analysis.attempts,
@@ -214,11 +240,13 @@ export async function importRecipe(url: string, options: ImportOptions = {}): Pr
       if (run.draft) {
         // Only data the site published (JSON-LD/microdata) beats the model; heuristic guesses do not.
         draft =
-          analysis.method === 'markup'
+          forced || analysis.method === 'markup'
             ? { ...run.draft, imageUrl: run.draft.imageUrl ?? structured?.imageUrl }
             : mergeDrafts(structured, run.draft);
         method = 'ai';
       } else if (
+        // The user already has the regular draft; they need to know the AI attempt failed.
+        forced ||
         !hasContent(structured) ||
         // The markup heuristics only guessed; the site never claimed a recipe and the AI says it is none.
         (ai.outcome === 'not_a_recipe' && analysis.method === 'markup')
@@ -243,6 +271,7 @@ export async function importRecipe(url: string, options: ImportOptions = {}): Pr
       attempts: analysis.attempts,
       imageSource: analysis.imageSource,
       ai,
+      regular: forced ? regularResult(analysis) : undefined,
       quality: assessDraft(draft),
     });
     return { draft, method, aiUsed };
@@ -254,6 +283,7 @@ export async function importRecipe(url: string, options: ImportOptions = {}): Pr
       fetch: fetchSummary(page),
       page: analysis?.page,
       attempts: analysis?.attempts,
+      regular: forced && analysis ? regularResult(analysis) : undefined,
       ai,
     };
 

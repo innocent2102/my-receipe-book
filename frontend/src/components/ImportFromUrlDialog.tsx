@@ -15,6 +15,7 @@ import {
   Typography,
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
+import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from '../i18n/LanguageProvider';
@@ -57,6 +58,9 @@ export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
   const [url, setUrl] = useState('');
   const [draft, setDraft] = useState<ImportedRecipeDraft | null>(null);
   const [aiUsed, setAiUsed] = useState(false);
+  const [aiAvailable, setAiAvailable] = useState(false);
+  const [retryingWithAi, setRetryingWithAi] = useState(false);
+  const [aiRequested, setAiRequested] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -64,6 +68,8 @@ export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
     setUrl('');
     setDraft(null);
     setAiUsed(false);
+    setAiAvailable(false);
+    setAiRequested(false);
     setError(null);
   };
 
@@ -73,23 +79,28 @@ export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
     onClose();
   };
 
-  const fetchDraft = async (target: string = url) => {
+  /**
+   * With `forceAi` the user asked the AI to read the page again because the regular result
+   * looked wrong; if that fails, the regular draft stays so nothing is lost.
+   */
+  const fetchDraft = async (target: string = url, { forceAi = false } = {}) => {
     const trimmed = target.trim();
     if (!trimmed) return;
 
     setLoading(true);
+    setRetryingWithAi(forceAi);
     setError(null);
-    setDraft(null);
+    if (!forceAi) setDraft(null);
     try {
       const res = await fetch('/api/recipes/from-url', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: trimmed }),
+        body: JSON.stringify(forceAi ? { url: trimmed, forceAi: true } : { url: trimmed }),
       });
       const json = (await res.json().catch(() => ({}))) as {
         success?: boolean;
         data?: ImportedRecipeDraft;
-        meta?: { aiUsed?: boolean };
+        meta?: { aiUsed?: boolean; aiAvailable?: boolean };
         code?: string;
       };
 
@@ -100,10 +111,13 @@ export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
 
       setDraft(json.data);
       setAiUsed(json.meta?.aiUsed === true);
+      setAiAvailable(json.meta?.aiAvailable === true);
+      setAiRequested(forceAi);
     } catch {
       setError(t('urlImport.error.fetch_failed'));
     } finally {
       setLoading(false);
+      setRetryingWithAi(false);
     }
   };
 
@@ -190,8 +204,23 @@ export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
               </Box>
             </Stack>
             <Alert severity={aiUsed ? 'warning' : 'info'} sx={{ mt: 1 }}>
-              {t(aiUsed ? 'urlImport.aiNotice' : 'urlImport.reviewHint')}
+              {t(aiRequested ? 'urlImport.aiRequestedNotice' : aiUsed ? 'urlImport.aiNotice' : 'urlImport.reviewHint')}
             </Alert>
+            {aiAvailable && !aiUsed ? (
+              <Stack direction="row" spacing={1} alignItems="center" sx={{ pt: 1 }} flexWrap="wrap">
+                <Typography variant="body2" color="text.secondary" sx={{ flex: 1, minWidth: 180 }}>
+                  {t('urlImport.retryWithAiHint')}
+                </Typography>
+                <Button
+                  size="small"
+                  startIcon={<AutoAwesomeIcon />}
+                  disabled={loading}
+                  onClick={() => void fetchDraft(url, { forceAi: true })}
+                >
+                  {retryingWithAi ? t('urlImport.retryingWithAi') : t('urlImport.retryWithAi')}
+                </Button>
+              </Stack>
+            ) : null}
           </Stack>
         ) : null}
       </DialogContent>
@@ -200,7 +229,7 @@ export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
           {t('common.cancel')}
         </Button>
         {draft ? (
-          <Button onClick={continueToForm} variant="contained">
+          <Button onClick={continueToForm} variant="contained" disabled={loading}>
             {t('urlImport.continue')}
           </Button>
         ) : (

@@ -294,6 +294,11 @@ const en = {
   'urlImport.error.generic': 'The recipe could not be imported.',
   'urlImport.aiNotice':
     'This page had no complete recipe data, so AI read it. Check the ingredients, amounts and steps carefully.',
+  'urlImport.aiRequestedNotice':
+    'AI read this page again, as you asked. Check the ingredients, amounts and steps carefully.',
+  'urlImport.retryWithAiHint': 'Does something look wrong or missing? Let AI read the page instead.',
+  'urlImport.retryWithAi': 'Import again with AI',
+  'urlImport.retryingWithAi': 'AI is reading the page…',
   'recipe.source': 'Source',
   'recipe.sourceOpen': 'Open the original recipe',
   'offline.label': 'Offline',
@@ -661,6 +666,11 @@ const pl: Record<TranslationKey, string> = {
   'urlImport.error.generic': 'Nie udało się zaimportować przepisu.',
   'urlImport.aiNotice':
     'Ta strona nie miała pełnych danych przepisu, więc odczytało ją AI. Dokładnie sprawdź składniki, ilości i kroki.',
+  'urlImport.aiRequestedNotice':
+    'Zgodnie z Twoją prośbą AI odczytało stronę ponownie. Dokładnie sprawdź składniki, ilości i kroki.',
+  'urlImport.retryWithAiHint': 'Coś się nie zgadza albo czegoś brakuje? Niech AI odczyta stronę.',
+  'urlImport.retryWithAi': 'Importuj ponownie z AI',
+  'urlImport.retryingWithAi': 'AI odczytuje stronę…',
   'recipe.source': 'Źródło',
   'recipe.sourceOpen': 'Otwórz oryginalny przepis',
   'offline.label': 'Offline',
