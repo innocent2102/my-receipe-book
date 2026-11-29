@@ -199,7 +199,8 @@ implementation so the list is easy to keep up to date.
   - complete schema.org recipe, or one missing only optional fields (times, servings, photo) →
     regular import, no AI;
   - no schema.org markup, invalid JSON-LD, or a recipe without ingredients or without steps →
-    AI reads the page; published structured values win and the AI only fills the gaps;
+    AI reads the page; values the site publishes as JSON-LD/microdata win and the AI only fills
+    the gaps, while a draft guessed by the markup heuristics is replaced by the AI's;
   - HTTP 401/402/403/451 → `access_denied`; network errors, other HTTP errors and our own bugs
     never reach the AI;
   - the AI finds no recipe → `no_recipe_found` (422), even when the markup heuristics guessed a

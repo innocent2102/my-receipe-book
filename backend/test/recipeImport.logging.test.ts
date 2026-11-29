@@ -333,6 +333,22 @@ describe('AI fallback', () => {
     });
   });
 
+  it('replaces a guessed markup draft with the AI draft instead of merging it', async () => {
+    fetchMock.mockResolvedValue(
+      page('<h1>Cookbook:Pancakes</h1><ul class="ingredients-list"><li>Ingredients</li></ul>')
+    );
+    const extractor = ai(async () => ({ draft: { ...aiDraft, title: 'Pancakes' } }));
+
+    const { draft, method } = await importRecipe('https://wiki.example/pancakes', { aiExtractor: extractor });
+
+    expect(method).toBe('ai');
+    expect(draft).toMatchObject({
+      title: 'Pancakes',
+      ingredients: aiDraft.ingredients,
+      instructions: aiDraft.instructions,
+    });
+  });
+
   it('drops a guessed markup draft when the AI says the page is not a recipe', async () => {
     fetchMock.mockResolvedValue(
       page('<h1>Soup</h1><ul class="ingredients-list"><li>Liquid</li><li>Vegetables</li></ul>')

@@ -212,7 +212,11 @@ export async function importRecipe(url: string, options: ImportOptions = {}): Pr
       });
 
       if (run.draft) {
-        draft = mergeDrafts(structured, run.draft);
+        // Only data the site published (JSON-LD/microdata) beats the model; heuristic guesses do not.
+        draft =
+          analysis.method === 'markup'
+            ? { ...run.draft, imageUrl: run.draft.imageUrl ?? structured?.imageUrl }
+            : mergeDrafts(structured, run.draft);
         method = 'ai';
       } else if (
         !hasContent(structured) ||
