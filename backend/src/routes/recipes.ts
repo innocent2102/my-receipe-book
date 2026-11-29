@@ -590,10 +590,11 @@ router.post('/from-url', async (req, res) => {
   }
 
   try {
-    const { draft, method, aiUsed } = await importRecipe(url, {
-      aiExtractor: recipeAiExtractor() ?? undefined,
-    });
-    return res.json({ success: true, data: draft, meta: { method, aiUsed } });
+    const forceAi = req.body?.forceAi === true;
+    const aiExtractor = recipeAiExtractor() ?? undefined;
+    const { draft, method, aiUsed } = await importRecipe(url, { aiExtractor, forceAi });
+    // `aiAvailable` lets the dialog offer "Import again with AI" for a disappointing result.
+    return res.json({ success: true, data: draft, meta: { method, aiUsed, aiAvailable: Boolean(aiExtractor) } });
   } catch (e) {
     if (isImportError(e)) {
       return res.status(e.status).json({ success: false, error: e.message, code: e.code });

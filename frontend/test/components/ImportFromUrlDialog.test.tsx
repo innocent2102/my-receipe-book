@@ -70,6 +70,51 @@ describe('ImportFromUrlDialog', () => {
     expect(screen.queryByText(tr('urlImport.reviewHint'))).toBeNull();
   });
 
+  it('imports again with AI on request and says so', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ success: true, data: draft, meta: { aiUsed: false, aiAvailable: true } }))
+      .mockResolvedValueOnce(
+        jsonResponse({ success: true, data: { ...draft, title: 'AI soup' }, meta: { aiUsed: true, aiAvailable: true } })
+      );
+    const { user } = setup(fetchMock);
+    await user.type(urlField(), 'https://example.com/soup{Enter}');
+    await screen.findByText('Imported soup');
+
+    await user.click(screen.getByRole('button', { name: tr('urlImport.retryWithAi') }));
+
+    expect(await screen.findByText('AI soup')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/recipes/from-url',
+      expect.objectContaining({ body: JSON.stringify({ url: 'https://example.com/soup', forceAi: true }) })
+    );
+    expect(screen.getByText(tr('urlImport.aiRequestedNotice'))).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: tr('urlImport.retryWithAi') })).toBeNull();
+  });
+
+  it('keeps the regular draft when the AI retry fails', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ success: true, data: draft, meta: { aiUsed: false, aiAvailable: true } }))
+      .mockResolvedValueOnce(jsonResponse({ success: false, code: 'ai_unavailable' }, 503));
+    const { user } = setup(fetchMock);
+    await user.type(urlField(), 'https://example.com/soup{Enter}');
+    await screen.findByText('Imported soup');
+
+    await user.click(screen.getByRole('button', { name: tr('urlImport.retryWithAi') }));
+
+    expect(await screen.findByText(tr('urlImport.error.ai_unavailable'))).toBeInTheDocument();
+    expect(screen.getByText('Imported soup')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: tr('urlImport.continue') })).toBeEnabled();
+  });
+
+  it('does not offer the AI retry when AI is not configured', async () => {
+    const { user } = setup(vi.fn().mockResolvedValue(jsonResponse({ success: true, data: draft, meta: { aiAvailable: false } })));
+    await user.type(urlField(), 'https://example.com/soup{Enter}');
+    await screen.findByText('Imported soup');
+    expect(screen.queryByRole('button', { name: tr('urlImport.retryWithAi') })).toBeNull();
+  });
+
   it.each([
     ['no_recipe_found', tr('urlImport.error.no_recipe_found')],
     ['access_denied', tr('urlImport.error.access_denied')],

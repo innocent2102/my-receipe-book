@@ -288,6 +288,72 @@ describe('AI fallback', () => {
     });
   });
 
+  describe('on user request', () => {
+    const published = (fields: object) =>
+      page('<p>Boil water. Add salt.</p>', `<script type="application/ld+json">${JSON.stringify({ '@type': 'Recipe', ...fields })}</script>`);
+
+    it('runs the AI on a complete recipe, replaces the regular draft and logs both', async () => {
+      fetchMock.mockResolvedValue(
+        published({ name: 'Toast', recipeIngredient: ['bread'], recipeInstructions: 'Toast it.', image: 'https://blog.example/p.jpg' })
+      );
+      const extractor = ai(async () => ({ draft: aiDraft, details: { model: 'm1' } }));
+
+      const result = await importRecipe('https://blog.example/toast', { aiExtractor: extractor, forceAi: true });
+
+      expect(result).toMatchObject({ method: 'ai', aiUsed: true });
+      expect(result.draft).toMatchObject({ title: 'Soup', instructions: ['Boil'], imageUrl: 'https://blog.example/p.jpg' });
+      // The model reads the page fresh, without the draft the user rejected.
+      expect(vi.mocked(extractor.extract).mock.calls[0][0].analysis.draft).toBeNull();
+
+      const regular = { method: 'json-ld', quality: { ingredientCount: 1, instructionCount: 1 } };
+      expect(entry(info, 'recipe_import.ai_fallback')).toMatchObject({
+        aiRequested: true,
+        ai: { fallbackReason: 'user_requested', outcome: 'succeeded', details: { model: 'm1' } },
+        regular,
+      });
+      expect(entry(info, 'recipe_import.succeeded')).toMatchObject({
+        aiRequested: true,
+        method: 'ai',
+        fallbackReason: 'user_requested',
+        regular,
+      });
+    });
+
+    it('fails instead of returning the regular draft when the AI cannot help', async () => {
+      fetchMock.mockResolvedValue(published({ name: 'Toast', recipeIngredient: ['bread'], recipeInstructions: 'Toast it.' }));
+
+      const failure = await rejection(
+        importRecipe('https://blog.example/toast', {
+          forceAi: true,
+          aiExtractor: ai(async () => {
+            throw new AiProviderError('timeout', 'slow');
+          }),
+        })
+      );
+
+      expect(failure).toMatchObject({ status: 503, code: 'ai_unavailable' });
+      expect(entry(warn, 'recipe_import.failed')).toMatchObject({
+        aiRequested: true,
+        stage: 'ai',
+        ai: { fallbackReason: 'user_requested', outcome: 'failed', error: { code: 'timeout' } },
+        regular: { method: 'json-ld' },
+      });
+    });
+
+    it('logs a request when no AI is configured', async () => {
+      fetchMock.mockResolvedValue(published({ name: 'Toast', recipeIngredient: ['bread'], recipeInstructions: 'Toast it.' }));
+
+      const failure = await rejection(importRecipe('https://blog.example/toast', { forceAi: true }));
+
+      expect(failure).toMatchObject({ status: 503, code: 'ai_unavailable' });
+      expect(entry(warn, 'recipe_import.failed')).toMatchObject({
+        aiRequested: true,
+        stage: 'ai',
+        details: { reason: 'ai_not_configured' },
+      });
+    });
+  });
+
   it('does not call the AI for missing optional fields', async () => {
     fetchMock.mockResolvedValue(page(recipeJsonLd));
     const extractor = ai(async () => ({ draft: aiDraft }));

@@ -196,11 +196,15 @@ implementation so the list is easy to keep up to date.
     `no_ingredients_or_instructions`, `no_recipe_scope`, `no_recipe_markup`).
   - `recipe_import.ai_fallback` (info): logged whenever the AI extractor ran, with its name,
     `fallbackReason` (`no_recipe_structure`, `invalid_json_ld`, `missing_ingredients`,
-    `missing_instructions`), outcome (`succeeded`/`not_a_recipe` with the model's reason/
+    `missing_instructions`, or `user_requested` when the user asked for AI), outcome (`succeeded`/`not_a_recipe` with the model's reason/
     `returned_nothing`/`rejected`/`failed`), duration, model, token usage, how the page text
     was read (`readability`/`body`, characters, truncated, broken JSON-LD blocks) and the
     provider error code (`timeout`, `rate_limited`, `auth`, `unavailable`, `refused`,
     `invalid_output`, `bad_request`).
+  - Imports the user re-ran with AI carry `aiRequested: true` on all three events, plus
+    `regular`: what the import without AI produced (its tier, why it would have needed AI if
+    at all, and its quality) - i.e. the result the user was unhappy with, to compare with the
+    AI's and improve the extractors.
   - `recipe_import.rate_limited` (warn).
 - **AI fallback for pages without usable recipe data** (`backend/src/recipeImport/aiFallback.ts`,
   `backend/src/recipeImport/pageContent.ts`, `backend/src/recipeAi/`). Enabled when
@@ -218,13 +222,19 @@ implementation so the list is easy to keep up to date.
     down/quota/timeout →
     the incomplete structured draft if there is one, otherwise `ai_unavailable` (503);
   - an empty JavaScript app shell → `client_rendered` (422), no AI call (browser rendering is
-    not implemented yet).
+    not implemented yet);
+  - **"Import again with AI"** — when the regular import looks wrong, the dialog lets the user
+    re-run it with `forceAi: true` (offered only when AI is configured: `meta.aiAvailable`).
+    The AI runs even on a complete schema.org recipe, reads the page fresh (it is not given the
+    rejected draft) and its draft replaces the regular one, keeping the structured photo if it
+    has none. If the AI fails, or is not configured (`ai_unavailable`, 503), the error is
+    returned and the dialog keeps the regular draft.
   The page is reduced with Mozilla Readability (jsdom, scripts never run) to readable text
   (max 20,000 characters) plus any malformed recipe JSON-LD; raw HTML is never sent. The
   model uses strict structured output, is told to treat the page as untrusted data and never
   invent values, and the answer is validated and parsed by the same ingredient parser as
   structured data. The photo always comes from the page's `og:image`. Requests are sent with
-  `store: false`. The response carries `meta: { method, aiUsed }` and the dialog warns the
+  `store: false`. The response carries `meta: { method, aiUsed, aiAvailable }` and the dialog warns the
   user to check AI-read drafts carefully.
 - **AI provider seam** — `RecipeAiProvider` (`backend/src/recipeAi/provider.ts`) accepts either
   web-page text or cookbook photos (`source: 'photo'`, base64 images), so recognising recipes
@@ -282,7 +292,7 @@ All backend routes require the proxy headers and operate on the current user onl
 | DELETE | `/api/recipes/:id` | Delete a recipe |
 | POST | `/api/recipes/import` | Bulk import (max 500, transactional) |
 | POST | `/api/recipes/bulk-delete` | Delete several recipes `{ ids }` (max 500, transactional) |
-| POST | `/api/recipes/from-url` | Build a recipe draft from a website link (AI fallback when configured; response `meta: { method, aiUsed }`) |
+| POST | `/api/recipes/from-url` | Build a recipe draft from a website link (AI fallback when configured; body `{ url, forceAi? }` - `forceAi` re-reads the page with AI; response `meta: { method, aiUsed, aiAvailable }`) |
 | GET | `/api/ingredients` | Known ingredient names, optional `q` filter |
 | POST | `/api/ingredients` | Remember a new ingredient name |
 | DELETE | `/api/ingredients` | Forget an ingredient name |

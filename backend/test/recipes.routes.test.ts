@@ -465,7 +465,7 @@ describe('POST /api/recipes/from-url', () => {
       ingredients: [{ name: 'bread', amount: 2, unit: 'slice' }],
       sourceUrl: 'https://example.com/toast',
     });
-    expect(res.body.meta).toEqual({ method: 'json-ld', aiUsed: false });
+    expect(res.body.meta).toEqual({ method: 'json-ld', aiUsed: false, aiAvailable: false });
     expect(db().prepare('SELECT COUNT(*) AS n FROM recipes').get()).toEqual({ n: 0 });
   });
 
@@ -502,7 +502,7 @@ describe('POST /api/recipes/from-url', () => {
       .send({ url: 'https://example.com/soup' });
 
     expect(res.status).toBe(200);
-    expect(res.body.meta).toEqual({ method: 'ai', aiUsed: true });
+    expect(res.body.meta).toEqual({ method: 'ai', aiUsed: true, aiAvailable: true });
     expect(res.body.data).toMatchObject({
       title: "Grandma's soup",
       ingredients: [{ name: 'water', amount: 1, unit: 'l' }, { name: 'salt' }],
@@ -512,6 +512,46 @@ describe('POST /api/recipes/from-url', () => {
       expect.objectContaining({ source: 'web-page', content: expect.stringContaining('litre of water') })
     );
     expect(aiProvider.options.at(-1)).toMatchObject({ apiKey: 'sk-test', model: 'test-model' });
+  });
+
+  it('imports again with AI on request, even when the structured data is complete', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'sk-test');
+    const page = `<script type="application/ld+json">${JSON.stringify({
+      '@type': 'Recipe',
+      name: 'Odd soup',
+      recipeIngredient: ['water'],
+      recipeInstructions: 'Boil.',
+    })}</script>`;
+    const html = (await articlePage().text()).replace('</head>', `${page}</head>`);
+    fetchMock.mockResolvedValue(new Response(html, { headers: { 'content-type': 'text/html' } }));
+    aiProvider.extractRecipe.mockResolvedValueOnce({ recipe: aiSoup, model: 'test-model' });
+    const info = vi.spyOn(logger, 'info');
+
+    const res = await api
+      .post('/api/recipes/from-url')
+      .set(asUser('importer-force'))
+      .send({ url: 'https://example.com/soup', forceAi: true });
+
+    expect(res.status).toBe(200);
+    expect(res.body.meta).toEqual({ method: 'ai', aiUsed: true, aiAvailable: true });
+    expect(res.body.data).toMatchObject({ title: "Grandma's soup", instructions: ['Boil the water.', 'Add the salt.'] });
+    expect(info).toHaveBeenCalledWith(
+      'recipe_import.ai_fallback',
+      expect.objectContaining({ aiRequested: true, ai: expect.objectContaining({ fallbackReason: 'user_requested' }) })
+    );
+    info.mockRestore();
+  });
+
+  it('answers 503 ai_unavailable for an AI request when no key is configured', async () => {
+    fetchMock.mockResolvedValue(articlePage());
+
+    const res = await api
+      .post('/api/recipes/from-url')
+      .set(asUser('importer-force-no-ai'))
+      .send({ url: 'https://example.com/soup', forceAi: true });
+
+    expect(res.status).toBe(503);
+    expect(res.body.code).toBe('ai_unavailable');
   });
 
   it('answers 503 ai_unavailable when the AI provider is down', async () => {
