@@ -284,7 +284,15 @@ const en = {
   'urlImport.error.no_recipe_found':
     'No recipe data was found on that page. Try another link, or add the recipe manually.',
   'urlImport.error.rate_limited': 'Too many imports in a row. Wait a moment and try again.',
+  'urlImport.error.access_denied':
+    'That website refused access to the importer. Copy the recipe in manually instead.',
+  'urlImport.error.client_rendered':
+    'That page loads its recipe with JavaScript, which the importer cannot read yet.',
+  'urlImport.error.ai_unavailable':
+    'This page has no recipe data and the AI reader is unavailable right now. Try again later.',
   'urlImport.error.generic': 'The recipe could not be imported.',
+  'urlImport.aiNotice':
+    'This page had no complete recipe data, so AI read it. Check the ingredients, amounts and steps carefully.',
   'recipe.source': 'Source',
   'recipe.sourceOpen': 'Open the original recipe',
   'offline.label': 'Offline',
@@ -642,7 +650,15 @@ const pl: Record<TranslationKey, string> = {
   'urlImport.error.no_recipe_found':
     'Nie znaleziono danych przepisu na tej stronie. Spróbuj innego linku lub dodaj przepis ręcznie.',
   'urlImport.error.rate_limited': 'Zbyt wiele importów pod rząd. Odczekaj chwilę i spróbuj ponownie.',
+  'urlImport.error.access_denied':
+    'Ta strona odmówiła dostępu importerowi. Przepisz przepis ręcznie.',
+  'urlImport.error.client_rendered':
+    'Ta strona wczytuje przepis przez JavaScript, którego importer jeszcze nie obsługuje.',
+  'urlImport.error.ai_unavailable':
+    'Ta strona nie ma danych przepisu, a odczyt przez AI jest teraz niedostępny. Spróbuj ponownie później.',
   'urlImport.error.generic': 'Nie udało się zaimportować przepisu.',
+  'urlImport.aiNotice':
+    'Ta strona nie miała pełnych danych przepisu, więc odczytało ją AI. Dokładnie sprawdź składniki, ilości i kroki.',
   'recipe.source': 'Źródło',
   'recipe.sourceOpen': 'Otwórz oryginalny przepis',
   'offline.label': 'Offline',

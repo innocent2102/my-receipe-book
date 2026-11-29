@@ -4,11 +4,32 @@ import { getDatabase, isDbAvailable } from '../database.js';
 import { requireRecipeUser } from '../recipeAuth.js';
 import { rememberIngredientNames } from '../ingredientCatalog.js';
 import { rememberTags } from '../tagCatalog.js';
-import { importRecipeFromUrl, isImportError } from '../recipeImport/index.js';
+import {
+  createAiRecipeExtractor,
+  importRecipe,
+  isImportError,
+  type AiRecipeExtractor,
+} from '../recipeImport/index.js';
+import { createOpenAiProvider, recipeAiConfigFromEnv } from '../recipeAi/index.js';
 import { deleteUnusedImage, imageIdFromUrl } from './images.js';
 import { logger, reportError } from '../logging/index.js';
 
 const router = Router();
+
+let cachedAi: { key: string; extractor: AiRecipeExtractor | null } | undefined;
+
+/** The AI fallback for URL imports, or null when no OpenAI key is configured. */
+function recipeAiExtractor(): AiRecipeExtractor | null {
+  const config = recipeAiConfigFromEnv();
+  const key = config ? `${config.model}|${config.timeoutMs}|${config.apiKey}` : 'off';
+  if (cachedAi?.key !== key) {
+    cachedAi = {
+      key,
+      extractor: config ? createAiRecipeExtractor(createOpenAiProvider(config)) : null,
+    };
+  }
+  return cachedAi.extractor;
+}
 
 function generateRecipeId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
@@ -569,13 +590,15 @@ router.post('/from-url', async (req, res) => {
   }
 
   try {
-    const draft = await importRecipeFromUrl(url);
-    return res.json({ success: true, data: draft });
+    const { draft, method, aiUsed } = await importRecipe(url, {
+      aiExtractor: recipeAiExtractor() ?? undefined,
+    });
+    return res.json({ success: true, data: draft, meta: { method, aiUsed } });
   } catch (e) {
     if (isImportError(e)) {
       return res.status(e.status).json({ success: false, error: e.message, code: e.code });
     }
-    // Already logged and reported by importRecipeFromUrl.
+    // Already logged and reported by importRecipe.
     return res
       .status(500)
       .json({ success: false, error: 'Failed to import the recipe', code: 'unknown' });

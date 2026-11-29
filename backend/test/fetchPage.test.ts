@@ -203,13 +203,23 @@ describe('fetchPage - downloading', () => {
   it.each([
     [404, 404],
     [500, 502],
-    [403, 502],
+    [429, 502],
   ])('maps HTTP %i to status %i', async (upstream, status) => {
     fetchMock.mockResolvedValue(htmlResponse('nope', { status: upstream }));
     expect(await importError(fetchPage('https://example.com/'))).toMatchObject({
       status,
       code: 'fetch_failed',
       details: { httpStatus: upstream, reason: 'http_error' },
+    });
+  });
+
+  it.each([401, 402, 403, 451])('reports HTTP %i as an access failure', async (upstream) => {
+    fetchMock.mockResolvedValue(htmlResponse('denied', { status: upstream }));
+    expect(await importError(fetchPage('https://example.com/'))).toMatchObject({
+      status: 502,
+      code: 'access_denied',
+      message: 'That website refused access to the importer',
+      details: { httpStatus: upstream, reason: 'access_denied' },
     });
   });
 

@@ -184,13 +184,39 @@ implementation so the list is easy to keep up to date.
     content type, size limit, redirect count) and each tier's rejection reason
     (`no_json_ld`, `no_recipe_node`, `missing_title` with the fields that were present,
     `no_ingredients_or_instructions`, `no_recipe_scope`, `no_recipe_markup`).
-  - `recipe_import.ai_fallback` (info): logged whenever a page had no usable structure and the
-    AI extractor ran, with its name, outcome (`succeeded`/`returned_nothing`/`failed`), duration
-    and error. AI failures still end as `no_recipe_found`, never a 500.
+  - `recipe_import.ai_fallback` (info): logged whenever the AI extractor ran, with its name,
+    `fallbackReason` (`no_recipe_structure`, `invalid_json_ld`, `missing_ingredients`,
+    `missing_instructions`), outcome (`succeeded`/`not_a_recipe` with the model's reason/
+    `returned_nothing`/`rejected`/`failed`), duration, model, token usage, how the page text
+    was read (`readability`/`body`, characters, truncated, broken JSON-LD blocks) and the
+    provider error code (`timeout`, `rate_limited`, `auth`, `unavailable`, `refused`,
+    `invalid_output`, `bad_request`).
   - `recipe_import.rate_limited` (warn).
-- **AI extractor seam** — `importRecipeFromUrl(url, { aiExtractor })` accepts an
-  `AiRecipeExtractor` (`name` + `extract({ html, url, analysis })`) that runs only when every
-  deterministic tier fails. None is configured yet.
+- **AI fallback for pages without usable recipe data** (`backend/src/recipeImport/aiFallback.ts`,
+  `backend/src/recipeImport/pageContent.ts`, `backend/src/recipeAi/`). Enabled when
+  `OPENAI_API_KEY` is set (model `OPENAI_MODEL`, default `gpt-6-luna`; `RECIPE_IMPORT_AI=off`
+  disables it). Behaviour per case:
+  - complete schema.org recipe, or one missing only optional fields (times, servings, photo) →
+    regular import, no AI;
+  - no schema.org markup, invalid JSON-LD, or a recipe without ingredients or without steps →
+    AI reads the page; published structured values win and the AI only fills the gaps;
+  - HTTP 401/402/403/451 → `access_denied`; network errors, other HTTP errors and our own bugs
+    never reach the AI;
+  - the AI finds no recipe → `no_recipe_found` (422); provider down/quota/timeout →
+    the incomplete structured draft if there is one, otherwise `ai_unavailable` (503);
+  - an empty JavaScript app shell → `client_rendered` (422), no AI call (browser rendering is
+    not implemented yet).
+  The page is reduced with Mozilla Readability (jsdom, scripts never run) to readable text
+  (max 20,000 characters) plus any malformed recipe JSON-LD; raw HTML is never sent. The
+  model uses strict structured output, is told to treat the page as untrusted data and never
+  invent values, and the answer is validated and parsed by the same ingredient parser as
+  structured data. The photo always comes from the page's `og:image`. Requests are sent with
+  `store: false`. The response carries `meta: { method, aiUsed }` and the dialog warns the
+  user to check AI-read drafts carefully.
+- **AI provider seam** — `RecipeAiProvider` (`backend/src/recipeAi/provider.ts`) accepts either
+  web-page text or cookbook photos (`source: 'photo'`, base64 images), so recognising recipes
+  from photos only needs a route and an upload UI. Switching vendors means another
+  implementation of the interface.
 
 ## Offline support (PWA)
 
@@ -243,7 +269,7 @@ All backend routes require the proxy headers and operate on the current user onl
 | DELETE | `/api/recipes/:id` | Delete a recipe |
 | POST | `/api/recipes/import` | Bulk import (max 500, transactional) |
 | POST | `/api/recipes/bulk-delete` | Delete several recipes `{ ids }` (max 500, transactional) |
-| POST | `/api/recipes/from-url` | Build a recipe draft from a website link |
+| POST | `/api/recipes/from-url` | Build a recipe draft from a website link (AI fallback when configured; response `meta: { method, aiUsed }`) |
 | GET | `/api/ingredients` | Known ingredient names, optional `q` filter |
 | POST | `/api/ingredients` | Remember a new ingredient name |
 | DELETE | `/api/ingredients` | Forget an ingredient name |

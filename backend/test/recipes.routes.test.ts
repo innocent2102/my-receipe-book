@@ -5,7 +5,20 @@ vi.mock('dns/promises', () => {
   return { lookup, default: { lookup } };
 });
 
+const aiProvider = vi.hoisted(() => ({
+  options: [] as unknown[],
+  extractRecipe: vi.fn(),
+}));
+vi.mock('../src/recipeAi/index.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/recipeAi/index.js')>()),
+  createOpenAiProvider: (options: unknown) => {
+    aiProvider.options.push(options);
+    return { name: 'fake-ai', extractRecipe: aiProvider.extractRecipe };
+  },
+}));
+
 import { logger } from '../src/logging/index.js';
+import { AiProviderError } from '../src/recipeAi/errors.js';
 import {
   createRecipeForUser,
   findOwnedRecipeId,
@@ -424,10 +437,13 @@ describe('POST /api/recipes/from-url', () => {
 
   beforeEach(() => {
     fetchMock = vi.spyOn(globalThis, 'fetch');
+    vi.stubEnv('OPENAI_API_KEY', '');
+    aiProvider.extractRecipe.mockReset();
   });
 
   afterEach(() => {
     fetchMock.mockRestore();
+    vi.unstubAllEnvs();
   });
 
   it('returns a draft without saving anything', async () => {
@@ -449,7 +465,80 @@ describe('POST /api/recipes/from-url', () => {
       ingredients: [{ name: 'bread', amount: 2, unit: 'slice' }],
       sourceUrl: 'https://example.com/toast',
     });
+    expect(res.body.meta).toEqual({ method: 'json-ld', aiUsed: false });
     expect(db().prepare('SELECT COUNT(*) AS n FROM recipes').get()).toEqual({ n: 0 });
+  });
+
+  const articlePage = () =>
+    new Response(
+      `<html><head><title>Grandma's soup</title></head><body><article><h1>Grandma's soup</h1>
+        <p>${'My grandmother made this soup every Sunday when we visited her in the countryside. '.repeat(4)}</p>
+        <p>You need a litre of water and some salt. Boil the water, add the salt and serve.</p></article></body></html>`,
+      { headers: { 'content-type': 'text/html' } }
+    );
+  const aiSoup = {
+    isRecipe: true,
+    notRecipeReason: null,
+    title: "Grandma's soup",
+    description: null,
+    ingredients: ['1 l water', 'salt'],
+    instructions: ['Boil the water.', 'Add the salt.'],
+    prepTimeMinutes: null,
+    cookTimeMinutes: null,
+    totalTimeMinutes: null,
+    servings: null,
+    tags: [],
+  };
+
+  it('reads pages without structured data with the configured AI and says so', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'sk-test');
+    vi.stubEnv('OPENAI_MODEL', 'test-model');
+    fetchMock.mockResolvedValue(articlePage());
+    aiProvider.extractRecipe.mockResolvedValueOnce({ recipe: aiSoup, model: 'test-model' });
+
+    const res = await api
+      .post('/api/recipes/from-url')
+      .set(asUser('importer-ai'))
+      .send({ url: 'https://example.com/soup' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.meta).toEqual({ method: 'ai', aiUsed: true });
+    expect(res.body.data).toMatchObject({
+      title: "Grandma's soup",
+      ingredients: [{ name: 'water', amount: 1, unit: 'l' }, { name: 'salt' }],
+      instructions: ['Boil the water.', 'Add the salt.'],
+    });
+    expect(aiProvider.extractRecipe).toHaveBeenCalledWith(
+      expect.objectContaining({ source: 'web-page', content: expect.stringContaining('litre of water') })
+    );
+    expect(aiProvider.options.at(-1)).toMatchObject({ apiKey: 'sk-test', model: 'test-model' });
+  });
+
+  it('answers 503 ai_unavailable when the AI provider is down', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'sk-test');
+    fetchMock.mockResolvedValue(articlePage());
+    aiProvider.extractRecipe.mockRejectedValueOnce(new AiProviderError('unavailable', 'down'));
+
+    const res = await api
+      .post('/api/recipes/from-url')
+      .set(asUser('importer-ai-down'))
+      .send({ url: 'https://example.com/soup' });
+
+    expect(res.status).toBe(503);
+    expect(res.body.code).toBe('ai_unavailable');
+  });
+
+  it('does not use AI when no OpenAI key is configured', async () => {
+    fetchMock.mockResolvedValue(articlePage());
+
+    const res = await api
+      .post('/api/recipes/from-url')
+      .set(asUser('importer-no-ai'))
+      .send({ url: 'https://example.com/soup' });
+
+    expect(res.status).toBe(422);
+    expect(res.body.code).toBe('no_recipe_found');
+    expect(aiProvider.extractRecipe).not.toHaveBeenCalled();
   });
 
   it('requires a url', async () => {

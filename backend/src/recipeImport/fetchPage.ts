@@ -189,6 +189,15 @@ export async function fetchPage(rawUrl: string): Promise<FetchedPage> {
     }
 
     if (!res.ok) {
+      // Paywalls, bot protection and geo-blocks: the site decides, so say so plainly.
+      if ([401, 402, 403, 451].includes(res.status)) {
+        throw new ImportError('That website refused access to the importer', 502, 'access_denied', {
+          url: url.toString(),
+          httpStatus: res.status,
+          reason: 'access_denied',
+          redirects: hop,
+        });
+      }
       throw new ImportError(
         res.status === 404 ? 'That page was not found' : 'Could not open that page',
         res.status === 404 ? 404 : 502,

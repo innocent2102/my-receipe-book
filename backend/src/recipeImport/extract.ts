@@ -1,3 +1,4 @@
+import type { AiRecipe } from '../recipeAi/recipeSchema.js';
 import { ImportError } from './fetchPage.js';
 import { extractRecipeFromMarkup } from './htmlHeuristics.js';
 import { parseIngredientLines } from './ingredientParser.js';
@@ -515,7 +516,41 @@ function readOpenGraphImage(html: string): string | undefined {
   return match?.[0].match(/content=["']([^"']+)["']/i)?.[1];
 }
 
+/** The page's social preview photo (og:image / twitter:image), resolved to an absolute URL. */
+export function pageImageUrl(html: string, sourceUrl: string): string | undefined {
+  return parseImageUrl(readOpenGraphImage(html), sourceUrl);
+}
+
+/**
+ * Turns a model answer into a draft through the same parsers as structured data, so
+ * ingredient lines are split into amount/unit/name exactly like an imported recipe.
+ * Returns null when the answer holds no ingredients and no steps.
+ */
+export function draftFromAiRecipe(
+  recipe: AiRecipe,
+  sourceUrl: string,
+  imageUrl?: string
+): RecipeDraft | null {
+  const result = buildDraft({
+    title: toText(recipe.title ?? '') || 'Untitled recipe',
+    description: toText(recipe.description ?? ''),
+    ingredientLines: recipe.ingredients.map((line) => toText(line)).filter(Boolean),
+    instructions: recipe.instructions
+      .map((step) => toText(step))
+      .filter(Boolean)
+      .slice(0, MAX_INSTRUCTIONS),
+    prepTime: recipe.prepTimeMinutes ?? undefined,
+    cookTime: recipe.cookTimeMinutes ?? undefined,
+    totalTime: recipe.totalTimeMinutes ?? undefined,
+    servings: recipe.servings ?? undefined,
+    tags: collectTags(recipe.tags),
+    imageUrl,
+    sourceUrl,
+  });
+  return 'draft' in result ? result.draft : null;
+}
+
 /** Thrown when a page simply has no machine-readable recipe on it. */
-export function noRecipeFound(): ImportError {
-  return new ImportError('No recipe was found on that page', 422, 'no_recipe_found');
+export function noRecipeFound(details: Record<string, unknown> = {}): ImportError {
+  return new ImportError('No recipe was found on that page', 422, 'no_recipe_found', details);
 }

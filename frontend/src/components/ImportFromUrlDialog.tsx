@@ -35,6 +35,9 @@ const ERROR_CODES = [
   'unsupported_content',
   'no_recipe_found',
   'rate_limited',
+  'access_denied',
+  'client_rendered',
+  'ai_unavailable',
 ] as const;
 
 function errorKey(code: unknown): TranslationKey {
@@ -51,12 +54,14 @@ export function ImportFromUrlDialog({ open, onClose }: Props) {
   const router = useRouter();
   const [url, setUrl] = useState('');
   const [draft, setDraft] = useState<ImportedRecipeDraft | null>(null);
+  const [aiUsed, setAiUsed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const reset = () => {
     setUrl('');
     setDraft(null);
+    setAiUsed(false);
     setError(null);
   };
 
@@ -82,6 +87,7 @@ export function ImportFromUrlDialog({ open, onClose }: Props) {
       const json = (await res.json().catch(() => ({}))) as {
         success?: boolean;
         data?: ImportedRecipeDraft;
+        meta?: { aiUsed?: boolean };
         code?: string;
       };
 
@@ -91,6 +97,7 @@ export function ImportFromUrlDialog({ open, onClose }: Props) {
       }
 
       setDraft(json.data);
+      setAiUsed(json.meta?.aiUsed === true);
     } catch {
       setError(t('urlImport.error.fetch_failed'));
     } finally {
@@ -164,8 +171,8 @@ export function ImportFromUrlDialog({ open, onClose }: Props) {
                 </Typography>
               </Box>
             </Stack>
-            <Alert severity="info" sx={{ mt: 1 }}>
-              {t('urlImport.reviewHint')}
+            <Alert severity={aiUsed ? 'warning' : 'info'} sx={{ mt: 1 }}>
+              {t(aiUsed ? 'urlImport.aiNotice' : 'urlImport.reviewHint')}
             </Alert>
           </Stack>
         ) : null}
