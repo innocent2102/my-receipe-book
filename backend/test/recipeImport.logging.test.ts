@@ -333,6 +333,24 @@ describe('AI fallback', () => {
     });
   });
 
+  it('drops a guessed markup draft when the AI says the page is not a recipe', async () => {
+    fetchMock.mockResolvedValue(
+      page('<h1>Soup</h1><ul class="ingredients-list"><li>Liquid</li><li>Vegetables</li></ul>')
+    );
+
+    const failure = await rejection(
+      importRecipeFromUrl('https://wiki.example/soup', {
+        aiExtractor: ai(async () => ({ draft: null, notRecipeReason: 'An encyclopedia article' })),
+      })
+    );
+
+    expect(failure).toMatchObject({ status: 422, code: 'no_recipe_found' });
+    expect(entry(info, 'recipe_import.ai_fallback').ai).toMatchObject({
+      fallbackReason: 'missing_instructions',
+      outcome: 'not_a_recipe',
+    });
+  });
+
   it('passes on a definite answer from the extractor, e.g. a JavaScript-only page', async () => {
     fetchMock.mockResolvedValue(plainPage());
 

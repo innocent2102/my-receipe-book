@@ -202,7 +202,9 @@ implementation so the list is easy to keep up to date.
     AI reads the page; published structured values win and the AI only fills the gaps;
   - HTTP 401/402/403/451 → `access_denied`; network errors, other HTTP errors and our own bugs
     never reach the AI;
-  - the AI finds no recipe → `no_recipe_found` (422); provider down/quota/timeout →
+  - the AI finds no recipe → `no_recipe_found` (422), even when the markup heuristics guessed a
+    partial draft (a partial draft from published JSON-LD/microdata is still returned); provider
+    down/quota/timeout →
     the incomplete structured draft if there is one, otherwise `ai_unavailable` (503);
   - an empty JavaScript app shell → `client_rendered` (422), no AI call (browser rendering is
     not implemented yet).

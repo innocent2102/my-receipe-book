@@ -214,7 +214,11 @@ export async function importRecipe(url: string, options: ImportOptions = {}): Pr
       if (run.draft) {
         draft = mergeDrafts(structured, run.draft);
         method = 'ai';
-      } else if (!hasContent(structured)) {
+      } else if (
+        !hasContent(structured) ||
+        // The markup heuristics only guessed; the site never claimed a recipe and the AI says it is none.
+        (ai.outcome === 'not_a_recipe' && analysis.method === 'markup')
+      ) {
         // Nothing to fall back to: report what the AI step found.
         throw run.error ?? noRecipeFound();
       }
