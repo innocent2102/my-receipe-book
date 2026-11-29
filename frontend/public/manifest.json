@@ -7,6 +7,15 @@
   "background_color": "#ffffff",
   "theme_color": "#ffffff",
   "orientation": "portrait-primary",
+  "share_target": {
+    "action": "/recipes",
+    "method": "GET",
+    "params": {
+      "title": "shareTitle",
+      "text": "shareText",
+      "url": "shareUrl"
+    }
+  },
   "icons": [
     {
       "src": "/icon-192x192.png",

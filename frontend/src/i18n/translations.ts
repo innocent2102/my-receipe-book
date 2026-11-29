@@ -108,6 +108,7 @@ const en = {
   'recipes.bulkDelete.missing.few': '{count} recipes were already gone.',
   'recipes.bulkDelete.missing.many': '{count} recipes were already gone.',
   'recipes.bulkDelete.missing.other': '{count} recipes were already gone.',
+  'recipes.share.noLink': 'The shared content has no web link to import a recipe from.',
 
   'features.title': 'Features',
   'features.heading': 'What this app can do',
@@ -471,6 +472,7 @@ const pl: Record<TranslationKey, string> = {
   'recipes.bulkDelete.missing.few': '{count} przepisy zostały już wcześniej usunięte.',
   'recipes.bulkDelete.missing.many': '{count} przepisów zostało już wcześniej usuniętych.',
   'recipes.bulkDelete.missing.other': '{count} przepisu zostało już wcześniej usunięte.',
+  'recipes.share.noLink': 'Udostępniona treść nie zawiera linku, z którego można zaimportować przepis.',
 
   'features.title': 'Funkcje',
   'features.heading': 'Co potrafi ta aplikacja',

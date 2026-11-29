@@ -429,6 +429,40 @@ describe('RecipesPage', () => {
     });
   });
 
+  describe('sharing a link to the app', () => {
+    afterEach(() => window.history.replaceState(null, '', '/'));
+
+    it('opens the import dialog and fetches the shared link', async () => {
+      window.history.replaceState(null, '', '/recipes?shareTitle=Soup&shareText=Try%20this%20https%3A%2F%2Fexample.com%2Fsoup');
+      const { fetchMock } = setup((url) =>
+        url === '/api/recipes/from-url'
+          ? jsonResponse({ success: true, data: { title: 'Shared soup', ingredients: [], instructions: [] } })
+          : undefined
+      );
+      expect(await screen.findByText('Shared soup')).toBeInTheDocument();
+      expect(router.replace).toHaveBeenCalledWith('/recipes');
+      expect(fetchCalls(fetchMock, 'POST', '/api/recipes/from-url')).toHaveLength(1);
+      expect(screen.getByLabelText(tr('urlImport.urlLabel'))).toHaveValue('https://example.com/soup');
+    });
+
+    it('explains when the shared content has no link', async () => {
+      window.history.replaceState(null, '', '/recipes?shareText=just%20words');
+      setup();
+      expect(await screen.findByText(tr('recipes.share.noLink'))).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('keeps the shared link through the login redirect', async () => {
+      window.history.replaceState(null, '', '/recipes?shareUrl=https%3A%2F%2Fexample.com%2Fsoup');
+      setup(undefined, { authenticated: false });
+      await waitFor(() =>
+        expect(router.replace).toHaveBeenCalledWith(
+          `/login?callbackUrl=${encodeURIComponent('/recipes?shareUrl=https%3A%2F%2Fexample.com%2Fsoup')}`
+        )
+      );
+    });
+  });
+
   describe('importing a file', () => {
     function pick(container: HTMLElement, content: string) {
       const input = container.querySelector('input[type="file"]') as HTMLInputElement;

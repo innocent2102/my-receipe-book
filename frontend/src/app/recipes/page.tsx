@@ -58,6 +58,7 @@ import { OfflineIndicator } from '../../components/OfflineIndicator';
 import { useOnline } from '../../lib/useOnline';
 import { readOffline, writeOffline } from '../../lib/offlineStore';
 import { RecipeCards, ingredientNames, type RecipeSummary } from '../../components/RecipeCards';
+import { readSharedLink } from '../../lib/shareTarget';
 
 const RECIPES_CACHE_KEY = 'recipes.list';
 const PLANNED_CACHE_KEY = 'planned.ids';
@@ -106,6 +107,8 @@ export default function RecipesPage() {
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [bulkDeleteError, setBulkDeleteError] = useState<string | null>(null);
   const [bulkNotice, setBulkNotice] = useState<string | null>(null);
+  const [sharedUrl, setSharedUrl] = useState<string | undefined>(undefined);
+  const [shareNoLink, setShareNoLink] = useState(false);
 
   /** All whitespace-separated terms must match, so extra words narrow the list. */
   const filteredRecipes = useMemo(() => {
@@ -154,9 +157,29 @@ export default function RecipesPage() {
 
   useEffect(() => {
     if (status === 'unauthenticated' && online) {
-      router.replace('/login?callbackUrl=/recipes');
+      // Keep a shared link across sign-in so the import still opens afterwards.
+      const search = window.location.search;
+      router.replace(
+        readSharedLink(search)
+          ? `/login?callbackUrl=${encodeURIComponent(`/recipes${search}`)}`
+          : '/login?callbackUrl=/recipes'
+      );
     }
   }, [status, online, router]);
+
+  // Opened from the system share sheet (Web Share Target, see public/manifest.json).
+  useEffect(() => {
+    if (status !== 'authenticated') return;
+    const shared = readSharedLink(window.location.search);
+    if (!shared) return;
+    router.replace('/recipes');
+    if (shared.url) {
+      setSharedUrl(shared.url);
+      setUrlImportOpen(true);
+    } else {
+      setShareNoLink(true);
+    }
+  }, [status, router]);
 
   const loadRecipes = useCallback(async () => {
     setLoading(true);
@@ -834,7 +857,14 @@ export default function RecipesPage() {
         </DialogActions>
       </Dialog>
 
-      <ImportFromUrlDialog open={urlImportOpen} onClose={() => setUrlImportOpen(false)} />
+      <ImportFromUrlDialog
+        open={urlImportOpen}
+        initialUrl={sharedUrl}
+        onClose={() => {
+          setUrlImportOpen(false);
+          setSharedUrl(undefined);
+        }}
+      />
 
       <AddToGroceryDialog
         open={Boolean(groceryTarget)}
@@ -896,6 +926,16 @@ export default function RecipesPage() {
       >
         <Alert severity="success" onClose={() => setBulkNotice(null)}>
           {bulkNotice}
+        </Alert>
+      </Snackbar>
+      <Snackbar
+        open={shareNoLink}
+        autoHideDuration={6000}
+        onClose={() => setShareNoLink(false)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      >
+        <Alert severity="warning" onClose={() => setShareNoLink(false)}>
+          {t('recipes.share.noLink')}
         </Alert>
       </Snackbar>
     </>

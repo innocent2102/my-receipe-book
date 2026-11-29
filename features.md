@@ -156,6 +156,16 @@ implementation so the list is easy to keep up to date.
   `frontend/src/components/ImportFromUrlDialog.tsx`). Three deterministic tiers are tried in
   order: schema.org JSON-LD, schema.org microdata or RDFa, then the page's own recipe markup
   (`backend/src/recipeImport/extract.ts`, `backend/src/recipeImport/microdata.ts`).
+- **Share to the app (Web Share Target)** — the manifest's `share_target`
+  (`frontend/public/manifest.json`) registers the installed PWA in the system share sheet
+  (Chrome/Edge/Samsung Internet on Android, Chrome/Edge on desktop; not iOS or Firefox).
+  Sharing a page opens `GET /recipes?shareTitle=…&shareText=…&shareUrl=…`;
+  `readSharedLink()` (`frontend/src/lib/shareTarget.ts`) takes the http(s) link from the url
+  field, else from the text or title (Android often puts it in the text). The recipes page
+  removes the params from the address bar and opens the import dialog with `initialUrl`, which
+  fetches the draft immediately — nothing is saved until the user confirms. Content without a
+  link shows a notice. Signed-out users keep the shared link through login: the login page
+  honours a same-site `callbackUrl` (`safeCallbackUrl()`).
 - **schema.org Recipe mapping** — `name`/`headline`, `description`, `recipeIngredient` (and the
   legacy `ingredients`), `recipeInstructions` (text, `HowToStep`, `HowToSection` — the section
   name is kept as a prefix on its first step), `prepTime`/`cookTime`/`totalTime` (ISO 8601

@@ -64,6 +64,20 @@ describe('LoginPage', () => {
     expect(await screen.findByText(tr('login.errorDuringSignIn'))).toBeInTheDocument();
   });
 
+  it('returns to a safe callbackUrl after signing in', async () => {
+    window.history.replaceState(null, '', '/login?callbackUrl=%2Frecipes%3FshareUrl%3Dx');
+    getProviders.mockResolvedValue(google);
+    signIn.mockResolvedValue({ ok: true });
+    renderWithProviders(<LoginPage />);
+    await waitFor(() => expect(signInButton()).toBeEnabled());
+
+    await userEvent.click(signInButton());
+
+    expect(signIn).toHaveBeenCalledWith('google', { callbackUrl: '/recipes?shareUrl=x', redirect: false });
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith('/recipes?shareUrl=x'));
+    window.history.replaceState(null, '', '/');
+  });
+
   it('links to the features page', async () => {
     renderWithProviders(<LoginPage />);
     await userEvent.click(screen.getByRole('button', { name: tr('features.menu') }));
