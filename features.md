@@ -48,6 +48,7 @@ implementation so the list is easy to keep up to date.
   instructions, tags and an optional video link (`frontend/src/app/recipes/add/page.tsx`).
 - **Edit a recipe** — the same form pre-filled with the current values
   (`frontend/src/app/recipes/[id]/edit/page.tsx`, shared `frontend/src/components/RecipeForm.tsx`).
+  Adding, editing and deleting also work offline and sync later (see *Offline support*).
 - **Delete a recipe** with a confirmation dialog that names the recipe.
 - **Bulk delete** — "Select" on the recipe list switches the cards to checkboxes; a bottom bar
   shows the count, selects/clears every recipe matching the current search and deletes the
@@ -124,7 +125,8 @@ implementation so the list is easy to keep up to date.
 - **Move or remove** an entry; the same recipe can appear on as many days as you like.
 - **Week navigation** — previous / next week in a week card with a "this week" shortcut, a
   strip of day chips that jumps to a day (dots mark days with meals), and today highlighted.
-- **Offline copy** — the last loaded week stays readable without a connection.
+- **Offline copy** — weeks you have opened are saved on the device (per user) and shown
+  instantly, then refreshed; they stay readable without a connection.
 - **Add to Google Calendar** — every planned meal has a calendar button that opens Google Calendar
   with a pre-filled event (title, date, 19:00 start by default, one hour long, a link back to the
   recipe in the description). You save the event yourself, so the app never needs calendar
@@ -244,10 +246,26 @@ implementation so the list is easy to keep up to date.
 ## Offline support (PWA)
 
 - **Installable PWA** with service worker and runtime caching (`frontend/next.config.js`,
-  `frontend/public/manifest.json`).
+  `frontend/public/manifest.json`). Recipe, planned and meal-plan API calls are `NetworkOnly` in
+  the service worker: their offline copy lives in the per-user on-device database instead.
 - **Cached session** so losing connection does not bounce you to the login page.
-- **Offline copies** of the recipe list, individual recipes, planned recipes and the shopping
-  list, kept in `localStorage` (`frontend/src/lib/offlineStore.ts`).
+- **Local-first recipes** — the recipe list, recipe details, planned recipes and the meal
+  planner are read from an on-device IndexedDB database first (shown instantly) and then
+  refreshed from the server (`frontend/src/lib/localDb.ts`, via `idb`). There is one database
+  per user (`recipe-book.<userId>`), so accounts sharing a device never see each other's
+  recipes; when signed out and offline, the last signed-in user's data is used
+  (`frontend/src/lib/useLocalUser.ts`).
+- **Offline recipe edits** — creating, editing and deleting recipes (including bulk delete)
+  works without a connection. The change is applied on the device at once and queued in an
+  outbox (one entry per recipe), then replayed by `frontend/src/lib/recipeSync.ts` when the app
+  is back online (`frontend/src/components/RecipeSync.tsx`). Recipes created offline get a
+  temporary `local-…` id that is swapped for the server id after syncing (open pages follow the
+  new id). Conflicts are **last write wins**: a server copy whose `updatedAt` is newer than the
+  offline change is kept and the offline change dropped. Changes the server rejects for good
+  (4xx) are dropped; network, 401 and 5xx failures keep the queue for the next attempt.
+  Planned/planner changes, sharing, photo upload and imports still need a connection.
+- **Offline shopping-list copy** kept in `localStorage` (`frontend/src/lib/offlineStore.ts`); the
+  old recipe/planned/planner `localStorage` caches are removed on start-up.
 - **Offline shopping-list edits** — additions, toggles and removals are applied locally and
   queued, then replayed in order once you are back online, with ids created offline translated
   to the real server ids (`frontend/src/lib/groceryOffline.ts`).

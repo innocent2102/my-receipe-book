@@ -16,6 +16,15 @@ const runtimeCaching = [
       expiration: { maxEntries: 1, maxAgeSeconds: 60 * 60 * 24 * 30 },
     },
   },
+  /**
+   * Recipes, the planned list and the meal plan live in the per-user on-device
+   * database (src/lib/localDb.ts). A second, URL-keyed copy in the service
+   * worker would not be scoped to the user and could serve stale data.
+   */
+  {
+    urlPattern: /\/api\/(recipes|planned|meal-plans)(\/|\?|$)/i,
+    handler: 'NetworkOnly',
+  },
   ...defaultRuntimeCaching,
 ];
 

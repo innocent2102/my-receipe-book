@@ -55,12 +55,29 @@ import { useSession } from 'next-auth/react';
 import { downloadRecipeExport, exportDateStamp } from '../../lib/recipeExport';
 import { useTranslation } from '../../i18n/LanguageProvider';
 import { OfflineIndicator } from '../../components/OfflineIndicator';
-import { useOnline } from '../../lib/useOnline';
-import { readOffline, writeOffline } from '../../lib/offlineStore';
+import { isOnlineNow, useOnline } from '../../lib/useOnline';
+import {
+  getLocalRecipes,
+  hasLocalRecipes,
+  isLocalRecipeId,
+  readLocal,
+  syncedRecipeId,
+  writeLocal,
+} from '../../lib/localDb';
+import {
+  RequestError,
+  UnauthorizedError,
+  deleteRecipes,
+  refreshRecipes,
+} from '../../lib/recipeSync';
+import {
+  useLocalChanges,
+  useLocalUserId,
+  usePendingRecipeChanges,
+} from '../../lib/useLocalUser';
 import { RecipeCards, ingredientNames, type RecipeSummary } from '../../components/RecipeCards';
 import { readSharedLink } from '../../lib/shareTarget';
 
-const RECIPES_CACHE_KEY = 'recipes.list';
 const PLANNED_CACHE_KEY = 'planned.ids';
 /** How many titles the bulk delete confirmation lists before summarising the rest. */
 const BULK_DELETE_PREVIEW = 5;
@@ -83,6 +100,8 @@ export default function RecipesPage() {
   const { status } = useSession();
   const { t, tPlural } = useTranslation();
   const online = useOnline();
+  const userId = useLocalUserId();
+  const pendingChanges = usePendingRecipeChanges(userId);
   const [recipes, setRecipes] = useState<RecipeListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -181,56 +200,66 @@ export default function RecipesPage() {
     }
   }, [status, router]);
 
+  /**
+   * Local first: show the recipes saved on this device straight away, then
+   * refresh them from the server (sending any offline changes first).
+   */
   const loadRecipes = useCallback(async () => {
-    setLoading(true);
+    if (!userId) return;
     setError(null);
+    const hasLocal = await hasLocalRecipes(userId);
+    if (hasLocal) {
+      setRecipes(await getLocalRecipes(userId));
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
+    // online starts optimistic on the first render, so also ask the browser.
+    if (!online || !isOnlineNow()) {
+      setUsingOfflineCopy(hasLocal);
+      if (!hasLocal) setError(t('recipes.loadError'));
+      setLoading(false);
+      return;
+    }
+
     try {
-      const res = await fetch('/api/recipes');
-      const json = (await res.json()) as {
-        success?: boolean;
-        data?: RecipeListItem[];
-        error?: string;
-      };
-      if (res.status === 401) {
+      setRecipes(await refreshRecipes(userId));
+      setUsingOfflineCopy(false);
+    } catch (e) {
+      if (e instanceof UnauthorizedError) {
         router.replace('/login?callbackUrl=/recipes');
         return;
       }
-      if (!res.ok || !json.success || !Array.isArray(json.data)) {
-        throw new Error(json.error || t('recipes.loadError'));
-      }
-      setRecipes(json.data);
-      writeOffline(RECIPES_CACHE_KEY, json.data);
-      setUsingOfflineCopy(false);
-    } catch (e) {
-      // Fall back to the last successful load so recipes stay readable offline.
-      const cached = readOffline<RecipeListItem[]>(RECIPES_CACHE_KEY);
-      if (cached && cached.length > 0) {
-        setRecipes(cached);
+      if (hasLocal) {
         setUsingOfflineCopy(true);
-        setError(null);
       } else {
-        setError(e instanceof Error ? e.message : t('recipes.loadError'));
+        setError(
+          e instanceof RequestError
+            ? e.serverMessage || t('recipes.loadError')
+            : e instanceof Error
+              ? e.message
+              : t('recipes.loadError')
+        );
         setRecipes([]);
       }
     } finally {
       setLoading(false);
     }
-  }, [router, t]);
+  }, [userId, online, router, t]);
 
   useEffect(() => {
-    if (status === 'authenticated') {
-      loadRecipes();
+    if (userId) {
+      void loadRecipes();
     } else if (status === 'unauthenticated') {
-      if (!online) {
-        const cached = readOffline<RecipeListItem[]>(RECIPES_CACHE_KEY);
-        if (cached && cached.length > 0) {
-          setRecipes(cached);
-          setUsingOfflineCopy(true);
-        }
-      }
       setLoading(false);
     }
-  }, [status, online, loadRecipes]);
+  }, [userId, status, loadRecipes]);
+
+  // A background sync can swap temporary ids for server ids or drop rejected changes.
+  useLocalChanges(() => {
+    if (userId) void getLocalRecipes(userId).then(setRecipes);
+  });
 
   const handleExportAll = () => {
     if (recipes.length === 0) return;
@@ -239,6 +268,9 @@ export default function RecipesPage() {
 
   /** Keeps the bookmark icons in sync with the planned list. */
   const loadPlanned = useCallback(async () => {
+    if (!userId) return;
+    setPlannedIds(new Set((await readLocal<string[]>(userId, PLANNED_CACHE_KEY)) ?? []));
+    if (!online || !isOnlineNow()) return;
     try {
       const res = await fetch('/api/planned', { cache: 'no-store' });
       const json = (await res.json().catch(() => ({}))) as {
@@ -248,20 +280,16 @@ export default function RecipesPage() {
       if (res.ok && json.success && Array.isArray(json.data)) {
         const ids = json.data.map((recipe) => recipe.id);
         setPlannedIds(new Set(ids));
-        writeOffline(PLANNED_CACHE_KEY, ids);
+        await writeLocal(userId, PLANNED_CACHE_KEY, ids);
       }
     } catch {
-      setPlannedIds(new Set(readOffline<string[]>(PLANNED_CACHE_KEY) ?? []));
+      // Keep showing the copy saved on this device.
     }
-  }, []);
+  }, [userId, online]);
 
   useEffect(() => {
-    if (status === 'authenticated' && online) {
-      void loadPlanned();
-    } else {
-      setPlannedIds(new Set(readOffline<string[]>(PLANNED_CACHE_KEY) ?? []));
-    }
-  }, [status, online, loadPlanned]);
+    void loadPlanned();
+  }, [loadPlanned]);
 
   const togglePlanned = async (recipeId: string) => {
     const planned = plannedIds.has(recipeId);
@@ -332,30 +360,25 @@ export default function RecipesPage() {
   };
 
   const handleDeleteConfirm = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || !userId) return;
     setDeletingId(deleteTarget.id);
     setDeleteDialogError(null);
     try {
-      const res = await fetch(
-        `/api/recipes?id=${encodeURIComponent(deleteTarget.id)}`,
-        { method: 'DELETE' }
-      );
-      const json = (await res.json().catch(() => ({}))) as { success?: boolean; error?: string };
-      if (res.status === 401) {
+      const { queued } = await deleteRecipes(userId, [deleteTarget.id]);
+      setRecipes((prev) => prev.filter((r) => r.id !== deleteTarget.id));
+      setDeleteTarget(null);
+      if (queued) setBulkNotice(t('offline.changesQueued'));
+    } catch (e) {
+      if (e instanceof UnauthorizedError) {
         router.replace('/login?callbackUrl=/recipes');
         return;
       }
-      if (!res.ok || !json.success) {
-        setDeleteDialogError(
-          json.error ||
-            (res.status === 404 ? t('recipes.delete.notFound') : t('recipes.delete.failed'))
-        );
-        return;
-      }
-      setRecipes((prev) => prev.filter((r) => r.id !== deleteTarget.id));
-      setDeleteTarget(null);
-    } catch {
-      setDeleteDialogError(t('recipes.delete.network'));
+      setDeleteDialogError(
+        e instanceof RequestError
+          ? e.serverMessage ||
+              (e.status === 404 ? t('recipes.delete.notFound') : t('recipes.delete.failed'))
+          : t('recipes.delete.network')
+      );
     } finally {
       setDeletingId(null);
     }
@@ -363,47 +386,35 @@ export default function RecipesPage() {
 
   const handleBulkDeleteConfirm = async () => {
     const ids = selectedRecipes.map((recipe) => recipe.id);
-    if (ids.length === 0) return;
+    if (ids.length === 0 || !userId) return;
     setBulkDeleting(true);
     setBulkDeleteError(null);
     try {
-      const res = await fetch('/api/recipes/bulk-delete', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids }),
-      });
-      const json = (await res.json().catch(() => ({}))) as {
-        success?: boolean;
-        data?: { deleted?: string[]; notFound?: string[] };
-        error?: string;
-      };
-      if (res.status === 401) {
-        router.replace('/login?callbackUrl=/recipes');
-        return;
-      }
-      if (!res.ok || !json.success) {
-        setBulkDeleteError(json.error || t('recipes.bulkDelete.failed'));
-        return;
-      }
-      const deleted = json.data?.deleted ?? [];
-      const notFound = json.data?.notFound ?? [];
+      const { deleted, notFound, queued } = await deleteRecipes(userId, ids, { bulk: true });
       // Recipes the backend could not find are gone for this user too, so drop them as well.
       const gone = new Set([...deleted, ...notFound]);
-      const remaining = recipes.filter((recipe) => !gone.has(recipe.id));
-      setRecipes(remaining);
-      writeOffline(RECIPES_CACHE_KEY, remaining);
+      setRecipes((prev) => prev.filter((recipe) => !gone.has(recipe.id)));
       setBulkNotice(
         [
           tPlural('recipes.bulkDelete.done', deleted.length),
           notFound.length > 0 ? tPlural('recipes.bulkDelete.missing', notFound.length) : null,
+          queued ? t('offline.changesQueued') : null,
         ]
           .filter(Boolean)
           .join(' ')
       );
       setBulkDeleteOpen(false);
       exitSelection();
-    } catch {
-      setBulkDeleteError(t('recipes.delete.network'));
+    } catch (e) {
+      if (e instanceof UnauthorizedError) {
+        router.replace('/login?callbackUrl=/recipes');
+        return;
+      }
+      setBulkDeleteError(
+        e instanceof RequestError
+          ? e.serverMessage || t('recipes.bulkDelete.failed')
+          : t('recipes.delete.network')
+      );
     } finally {
       setBulkDeleting(false);
     }
@@ -417,7 +428,7 @@ export default function RecipesPage() {
     <>
       <AppHeader
         title={t('recipes.title')}
-        status={<OfflineIndicator online={online} />}
+        status={<OfflineIndicator online={online} pending={pendingChanges} />}
         actions={
           <>
             <Tooltip title={t('recipes.moreActions')}>
@@ -537,7 +548,6 @@ export default function RecipesPage() {
                   size="small"
                   startIcon={selecting ? <ClearIcon /> : <ChecklistIcon />}
                   onClick={() => (selecting ? exitSelection() : setSelecting(true))}
-                  disabled={!selecting && !online}
                 >
                   {selecting ? t('recipes.select.cancel') : t('recipes.select.start')}
                 </Button>
@@ -634,7 +644,7 @@ export default function RecipesPage() {
                       : t('planned.addAria', { title: recipe.title })
                   }
                   onClick={() => togglePlanned(recipe.id)}
-                  disabled={deletingId !== null || !online}
+                  disabled={deletingId !== null || !online || isLocalRecipeId(recipe.id)}
                   color={plannedIds.has(recipe.id) ? 'primary' : 'default'}
                 >
                   {plannedIds.has(recipe.id) ? <BookmarkIcon /> : <BookmarkAddOutlinedIcon />}
@@ -642,7 +652,7 @@ export default function RecipesPage() {
                 <IconButton
                   aria-label={t('planner.addAria', { title: recipe.title })}
                   onClick={() => setPlannerTarget(recipe)}
-                  disabled={deletingId !== null || !online}
+                  disabled={deletingId !== null || !online || isLocalRecipeId(recipe.id)}
                 >
                   <CalendarMonthIcon />
                 </IconButton>
@@ -656,7 +666,7 @@ export default function RecipesPage() {
                 <IconButton
                   aria-label={t('recipes.editAria', { title: recipe.title })}
                   onClick={() => router.push(`/recipes/${encodeURIComponent(recipe.id)}/edit`)}
-                  disabled={deletingId !== null || !online}
+                  disabled={deletingId !== null}
                 >
                   <EditIcon />
                 </IconButton>
@@ -666,7 +676,7 @@ export default function RecipesPage() {
                     setDeleteDialogError(null);
                     setDeleteTarget(recipe);
                   }}
-                  disabled={deletingId !== null || !online}
+                  disabled={deletingId !== null}
                   color="error"
                 >
                   <DeleteIcon />
@@ -751,7 +761,7 @@ export default function RecipesPage() {
             variant="contained"
             color="error"
             startIcon={<DeleteIcon />}
-            disabled={selectedRecipes.length === 0 || !online}
+            disabled={selectedRecipes.length === 0}
             onClick={() => {
               setBulkDeleteError(null);
               setBulkDeleteOpen(true);
@@ -760,7 +770,7 @@ export default function RecipesPage() {
             {t('recipes.bulkDelete.action')}
           </Button>
         </Paper>
-      ) : online ? (
+      ) : (
         <Fab
           variant="extended"
           color="primary"
@@ -770,7 +780,7 @@ export default function RecipesPage() {
           <AddIcon />
           {t('recipes.newRecipe')}
         </Fab>
-      ) : null}
+      )}
 
       <Dialog
         open={Boolean(deleteTarget)}
@@ -868,7 +878,7 @@ export default function RecipesPage() {
 
       <AddToGroceryDialog
         open={Boolean(groceryTarget)}
-        recipeId={groceryTarget?.id}
+        recipeId={syncedRecipeId(groceryTarget?.id)}
         ingredients={groceryTarget ? groceryCandidates(groceryTarget) : []}
         onClose={() => setGroceryTarget(null)}
         onAdded={(count) => setGroceryAdded(count)}

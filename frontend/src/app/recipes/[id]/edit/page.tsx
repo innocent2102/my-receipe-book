@@ -16,20 +16,17 @@ import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useTranslation } from '../../../../i18n/LanguageProvider';
-
-type RecipeDetail = {
-  id: string;
-  title: string;
-  description?: string;
-  ingredients?: Array<{ id: string; name: string; amount: number; unit: string }>;
-  instructions?: string[];
-  prepTime?: number;
-  cookTime?: number;
-  servings?: number;
-  tags?: string[];
-  videoUrl?: string;
-  imageUrl?: string;
-};
+import type { TranslationKey } from '../../../../i18n/translations';
+import { useOnline } from '../../../../lib/useOnline';
+import { useLocalUserId } from '../../../../lib/useLocalUser';
+import { getLocalRecipe, isLocalRecipeId, type LocalRecipe } from '../../../../lib/localDb';
+import {
+  OfflineError,
+  RequestError,
+  UnauthorizedError,
+  refreshRecipe,
+  saveRecipe,
+} from '../../../../lib/recipeSync';
 
 export default function EditRecipePage() {
   const router = useRouter();
@@ -37,41 +34,56 @@ export default function EditRecipePage() {
   const recipeId = Array.isArray(params?.id) ? params.id[0] : params?.id;
   const { status } = useSession();
   const { t } = useTranslation();
+  const online = useOnline();
+  const userId = useLocalUserId();
   const [initialValues, setInitialValues] = useState<RecipeFormValues | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // A key is translated when rendered, so a message raised before the language settles stays correct.
+  const [error, setError] = useState<{ key: TranslationKey } | { text: string } | null>(null);
 
   const detailUrl = recipeId ? `/recipes/${encodeURIComponent(recipeId)}` : '/recipes';
   const callbackUrl = `${detailUrl}/edit`;
 
   useEffect(() => {
-    if (status === 'unauthenticated') {
+    if (status === 'unauthenticated' && online) {
       router.replace(`/login?callbackUrl=${encodeURIComponent(callbackUrl)}`);
     }
-  }, [status, router, callbackUrl]);
+  }, [status, online, router, callbackUrl]);
 
+  /**
+   * Starts from the freshest copy available: the server's when online (so an
+   * edit made on another device is not overwritten unseen), otherwise the one
+   * saved on this device, which makes editing work offline.
+   */
   const loadRecipe = useCallback(async () => {
-    if (!recipeId) return;
+    if (!recipeId || !userId) return;
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/recipes?id=${encodeURIComponent(recipeId)}`);
-      const json = (await res.json().catch(() => ({}))) as {
-        success?: boolean;
-        data?: RecipeDetail;
-        error?: string;
-      };
-      if (res.status === 401) {
-        router.replace(`/login?callbackUrl=${encodeURIComponent(callbackUrl)}`);
+      let recipe: LocalRecipe | null = null;
+      let serverError: unknown = null;
+      if (online && !isLocalRecipeId(recipeId)) {
+        try {
+          recipe = await refreshRecipe(userId, recipeId);
+          if (!recipe) {
+            setError({ key: 'detail.notFound' });
+            setInitialValues(null);
+            return;
+          }
+        } catch (e) {
+          const unreachable =
+            e instanceof OfflineError || (e instanceof RequestError && e.status >= 500);
+          if (!unreachable) throw e;
+          serverError = e;
+        }
+      }
+      recipe ??= await getLocalRecipe(userId, recipeId);
+      if (!recipe) {
+        if (serverError) throw serverError;
+        setError({ key: isLocalRecipeId(recipeId) ? 'detail.notFound' : 'detail.loadError' });
+        setInitialValues(null);
         return;
       }
-      if (res.status === 404) {
-        throw new Error(t('detail.notFound'));
-      }
-      if (!res.ok || !json.success || !json.data) {
-        throw new Error(json.error || t('detail.loadError'));
-      }
-      const recipe = json.data;
       setInitialValues({
         title: recipe.title,
         description: recipe.description,
@@ -89,49 +101,49 @@ export default function EditRecipePage() {
         imageUrl: recipe.imageUrl,
       });
     } catch (e) {
-      setError(e instanceof Error ? e.message : t('detail.loadError'));
+      if (e instanceof UnauthorizedError) {
+        router.replace(`/login?callbackUrl=${encodeURIComponent(callbackUrl)}`);
+        return;
+      }
+      const text = e instanceof RequestError ? e.serverMessage : undefined;
+      setError(text ? { text } : { key: 'detail.loadError' });
       setInitialValues(null);
     } finally {
       setLoading(false);
     }
-  }, [recipeId, router, callbackUrl, t]);
+  }, [recipeId, userId, online, router, callbackUrl]);
 
   useEffect(() => {
-    if (status === 'authenticated') {
-      loadRecipe();
+    if (userId) {
+      void loadRecipe();
     } else if (status === 'unauthenticated') {
       setLoading(false);
     }
-  }, [status, loadRecipe]);
+    // Reloading on reconnect would throw away what the user is typing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, status, recipeId]);
 
   const handleSubmit = async (values: RecipeFormValues) => {
-    if (!recipeId) return;
+    if (!recipeId || !userId) return;
 
-    const res = await fetch(`/api/recipes?id=${encodeURIComponent(recipeId)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(values),
-    });
-
-    const json = (await res.json().catch(() => ({}))) as {
-      success?: boolean;
-      error?: string;
-    };
-
-    if (res.status === 401) {
-      router.replace(`/login?callbackUrl=${encodeURIComponent(callbackUrl)}`);
-      return;
-    }
-
-    if (!res.ok || !json.success) {
-      throw new Error(json.error || t('edit.saveFailedStatus', { status: res.status }));
+    try {
+      await saveRecipe(userId, values, recipeId);
+    } catch (e) {
+      if (e instanceof UnauthorizedError) {
+        router.replace(`/login?callbackUrl=${encodeURIComponent(callbackUrl)}`);
+        return;
+      }
+      if (e instanceof RequestError) {
+        throw new Error(e.serverMessage || t('edit.saveFailedStatus', { status: e.status }));
+      }
+      throw e;
     }
 
     router.push(detailUrl);
     router.refresh();
   };
 
-  if (status === 'unauthenticated') {
+  if (status === 'unauthenticated' && online) {
     return null;
   }
 
@@ -142,7 +154,7 @@ export default function EditRecipePage() {
       <Container maxWidth="md" sx={{ mt: 4, mb: 4 }}>
         {error && (
           <Alert severity="error" sx={{ mb: 3 }}>
-            {error}
+            {'key' in error ? t(error.key) : error.text}
           </Alert>
         )}
 

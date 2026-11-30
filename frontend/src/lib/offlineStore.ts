@@ -34,3 +34,21 @@ export function clearOffline(key: string): void {
     // Ignore — nothing we can do, and nothing depends on it.
   }
 }
+
+/** Removes every offline entry whose key starts with one of `prefixes`. */
+export function clearOfflineMatching(prefixes: string[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const storage = window.localStorage;
+    const doomed: string[] = [];
+    for (let index = 0; index < storage.length; index += 1) {
+      const key = storage.key(index);
+      if (key?.startsWith(PREFIX) && prefixes.some((prefix) => key.startsWith(PREFIX + prefix))) {
+        doomed.push(key);
+      }
+    }
+    doomed.forEach((key) => storage.removeItem(key));
+  } catch {
+    // Ignore — nothing we can do, and nothing depends on it.
+  }
+}

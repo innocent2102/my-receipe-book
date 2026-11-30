@@ -16,11 +16,16 @@ import CloseIcon from '@mui/icons-material/Close';
 import { RecipeForm, RecipeFormValues } from '../../../components/RecipeForm';
 import { takeImportDraft, type ImportedRecipeDraft } from '../../../lib/importDraft';
 import { useTranslation } from '../../../i18n/LanguageProvider';
+import { useOnline } from '../../../lib/useOnline';
+import { useLocalUserId } from '../../../lib/useLocalUser';
+import { RequestError, UnauthorizedError, saveRecipe } from '../../../lib/recipeSync';
 
 export default function AddRecipePage() {
   const router = useRouter();
   const { status } = useSession();
   const { t } = useTranslation();
+  const online = useOnline();
+  const userId = useLocalUserId();
   const [draft, setDraft] = useState<ImportedRecipeDraft | null>(null);
   const [draftLoaded, setDraftLoaded] = useState(false);
   const draftRead = useRef(false);
@@ -35,30 +40,26 @@ export default function AddRecipePage() {
   }, []);
 
   useEffect(() => {
-    if (status === 'unauthenticated') {
+    if (status === 'unauthenticated' && online) {
       router.replace('/login?callbackUrl=/recipes/add');
     }
-  }, [status, router]);
+  }, [status, online, router]);
 
+  /** Saved on the server when online, otherwise on this device and synced later. */
   const handleSubmit = async (values: RecipeFormValues) => {
-    const res = await fetch('/api/recipes', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...values, sourceUrl: draft?.sourceUrl }),
-    });
+    if (!userId) throw new Error(t('add.saveFailedGeneric'));
 
-    const json = (await res.json().catch(() => ({}))) as {
-      success?: boolean;
-      error?: string;
-    };
-
-    if (res.status === 401) {
-      router.replace('/login?callbackUrl=/recipes/add');
-      return;
-    }
-
-    if (!res.ok || !json.success) {
-      throw new Error(json.error || t('add.saveFailedStatus', { status: res.status }));
+    try {
+      await saveRecipe(userId, { ...values, sourceUrl: draft?.sourceUrl });
+    } catch (e) {
+      if (e instanceof UnauthorizedError) {
+        router.replace('/login?callbackUrl=/recipes/add');
+        return;
+      }
+      if (e instanceof RequestError) {
+        throw new Error(e.serverMessage || t('add.saveFailedStatus', { status: e.status }));
+      }
+      throw e;
     }
 
     router.push('/recipes');
@@ -72,7 +73,7 @@ export default function AddRecipePage() {
     );
   }
 
-  if (status === 'unauthenticated') {
+  if (status === 'unauthenticated' && online) {
     return null;
   }
 

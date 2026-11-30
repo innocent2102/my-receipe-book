@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import RecipeDetailPage from '@/app/recipes/[id]/page';
 import { downloadRecipeExport } from '@/lib/recipeExport';
-import { readOffline, writeOffline } from '@/lib/offlineStore';
+import { applyServerRecipe, getLocalRecipe } from '@/lib/localDb';
 import { isoDate } from '@/lib/week';
 import { fetchCalls, jsonResponse, renderWithProviders, stubFetch, tr } from '../utils/render';
 import { navigation, router, signedIn } from '../utils/nextMocks';
@@ -55,7 +55,7 @@ describe('RecipeDetailPage', () => {
     const { fetchMock } = setup();
     expect(await screen.findByRole('heading', { name: 'Pancakes' })).toBeInTheDocument();
     expect(fetchCalls(fetchMock, 'GET', '/api/recipes')[0].url).toBe('/api/recipes?id=r1');
-    expect(readOffline('recipes.detail.r1')).toEqual(recipe);
+    await waitFor(async () => expect(await getLocalRecipe('u1', 'r1')).toMatchObject(recipe));
   });
 
   it.each([
@@ -69,7 +69,7 @@ describe('RecipeDetailPage', () => {
   });
 
   it('falls back to the cached copy when loading fails', async () => {
-    writeOffline('recipes.detail.r1', recipe);
+    await applyServerRecipe('u1', recipe);
     setup(() => jsonResponse({}, 503));
     expect(await screen.findByRole('heading', { name: 'Pancakes' })).toBeInTheDocument();
     expect(screen.getByText(tr('offline.cachedRecipes'))).toBeInTheDocument();
@@ -87,7 +87,8 @@ describe('RecipeDetailPage', () => {
 
   it('shows the cached copy to signed-out users while offline', async () => {
     setOnline(false);
-    writeOffline('recipes.detail.r1', recipe);
+    window.localStorage.setItem('recipe-book.lastUserId', 'u1');
+    await applyServerRecipe('u1', recipe);
     const { fetchMock } = setup(okRecipe, { authenticated: false });
     expect(await screen.findByRole('heading', { name: 'Pancakes' })).toBeInTheDocument();
     expect(screen.getByText(tr('offline.label'))).toBeInTheDocument();
@@ -110,19 +111,20 @@ describe('RecipeDetailPage', () => {
       await screen.findByRole('heading', { name: 'Pancakes' });
       await user.click(screen.getByRole('button', { name: tr('recipes.moreActions') }));
       await user.click(screen.getByRole('menuitem', { name: tr('common.export') }));
-      expect(downloadRecipeExport).toHaveBeenCalledWith([recipe], 'pancakes');
+      expect(downloadRecipeExport).toHaveBeenCalledWith([expect.objectContaining(recipe)], 'pancakes');
       await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
     });
 
-    it('disables editing while offline', async () => {
+    it('allows editing the saved copy while offline', async () => {
       setOnline(false);
-      writeOffline('recipes.detail.r1', recipe);
+      await applyServerRecipe('u1', recipe);
       const { user } = setup(() => {
         throw new TypeError('offline');
       });
       await screen.findByRole('heading', { name: 'Pancakes' });
       await user.click(screen.getByRole('button', { name: tr('recipes.moreActions') }));
-      expect(screen.getByRole('menuitem', { name: tr('common.edit') })).toHaveAttribute('aria-disabled', 'true');
+      await user.click(screen.getByRole('menuitem', { name: tr('common.edit') }));
+      expect(router.push).toHaveBeenCalledWith('/recipes/r1/edit');
     });
   });
 

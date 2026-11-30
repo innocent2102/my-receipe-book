@@ -1,7 +1,10 @@
 import '@testing-library/jest-dom/vitest';
+import 'fake-indexeddb/auto';
+import { IDBFactory } from 'fake-indexeddb';
 import { cleanup } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 import { resetNextMocks } from './utils/nextMocks';
+import { closeLocalDbs } from '@/lib/localDb';
 
 vi.mock('next/navigation', async () => {
   const mocks = await import('./utils/nextMocks');
@@ -28,11 +31,14 @@ vi.mock('next-auth/react', async () => {
   };
 });
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
   resetNextMocks();
   if (typeof window !== 'undefined') {
     window.localStorage.clear();
     window.sessionStorage.clear();
   }
+  // Every test starts with an empty on-device database.
+  await closeLocalDbs();
+  globalThis.indexedDB = new IDBFactory();
 });

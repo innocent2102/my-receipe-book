@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import PlannerPage from '@/app/planner/page';
-import { readOffline, writeOffline } from '@/lib/offlineStore';
+import { readLocal, writeLocal } from '@/lib/localDb';
 import { addDays, isoDate, startOfWeek } from '@/lib/week';
 import { fetchCalls, jsonResponse, renderWithProviders, stubFetch, tr } from '../utils/render';
 import { router, signedIn } from '../utils/nextMocks';
@@ -13,7 +13,7 @@ const nextWeek = isoDate(addDays(weekStart, 7));
 const cacheKey = `planner.week.${weekStart}`;
 
 const entries = [
-  { id: 'p1', date: weekStart, time: '18:30', recipe: { id: 'r1', title: 'Pancakes', description: 'Fluffy' } },
+  { id: 'p1', date: weekStart, time: '18:45', recipe: { id: 'r1', title: 'Pancakes', description: 'Fluffy' } },
   { id: 'p2', date: today, recipe: { id: 'r2', title: 'Soup' } },
 ];
 const recipes = [
@@ -44,11 +44,11 @@ describe('PlannerPage', () => {
   it('loads the current week, caches it and opens a recipe', async () => {
     const { fetchMock, user } = setup();
     const pancakes = await screen.findByText('Pancakes');
-    expect(screen.getByText('18:30')).toBeInTheDocument();
+    expect(screen.getByText('18:45')).toBeInTheDocument();
     expect(screen.getByText('Soup')).toBeInTheDocument();
     expect(screen.getAllByText(tr('planner.dayEmpty')).length).toBeGreaterThan(0);
     expect(screen.getByText(tr('planner.today'))).toBeInTheDocument();
-    expect(readOffline(cacheKey)).toEqual(entries);
+    await waitFor(async () => expect(await readLocal('u1', cacheKey)).toEqual(entries));
 
     const [load] = fetchCalls(fetchMock, 'GET', '/api/meal-plans');
     expect(load.url).toBe(`/api/meal-plans?from=${weekStart}&to=${isoDate(addDays(weekStart, 6))}`);
@@ -97,7 +97,7 @@ describe('PlannerPage', () => {
   });
 
   it('falls back to the cached week when loading fails', async () => {
-    writeOffline(cacheKey, entries);
+    await writeLocal('u1', cacheKey, entries);
     setup(() => {
       throw new TypeError('offline');
     });
@@ -119,7 +119,8 @@ describe('PlannerPage', () => {
 
   it('shows the cached week read-only for signed-out users offline', async () => {
     vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
-    writeOffline(cacheKey, entries);
+    window.localStorage.setItem('recipe-book.lastUserId', 'u1');
+    await writeLocal('u1', cacheKey, entries);
     setup(weekLoaded, { authenticated: false });
     expect(await screen.findByText('Pancakes')).toBeInTheDocument();
     expect(screen.getByText(tr('offline.cachedRecipes'))).toBeInTheDocument();
@@ -137,7 +138,7 @@ describe('PlannerPage', () => {
     await user.click(screen.getByRole('button', { name: tr('planner.removeAria', { title: 'Pancakes' }) }));
     await waitFor(() => expect(screen.queryByText('Pancakes')).not.toBeInTheDocument());
     expect(fetchCalls(fetchMock, 'DELETE', '/api/meal-plans')[0].url).toBe('/api/meal-plans?id=p1');
-    expect(readOffline(cacheKey)).toEqual([entries[1]]);
+    await waitFor(async () => expect(await readLocal('u1', cacheKey)).toEqual([entries[1]]));
   });
 
   it('keeps the meal and shows an error when removing fails', async () => {

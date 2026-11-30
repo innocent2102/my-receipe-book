@@ -106,7 +106,7 @@ const en: FeatureSection[] = [
       'Remove a meal or jump straight to the recipe from the plan.',
       'Browse previous and next weeks, and come back to this week with one click.',
       'Add any planned meal to Google Calendar — the event opens pre-filled with the time and a link back to the recipe, and no calendar permissions are needed.',
-      'The last loaded week stays readable offline.',
+      'Weeks you have opened are saved on your device and stay readable offline.',
     ],
   },
   {
@@ -145,7 +145,9 @@ const en: FeatureSection[] = [
     summary: 'Useful even in a shop with no signal.',
     items: [
       'Install the app on your phone or desktop like a native app.',
-      'Recipes, planned recipes and the shopping list stay readable without a connection.',
+      'Recipes, planned recipes and the meal plan open instantly from your device and then refresh from the server — and stay available without a connection.',
+      'Add, edit and delete recipes offline: changes are saved on the device and synced automatically once you are back online. If the same recipe was changed elsewhere in the meantime, the most recent change wins.',
+      'Each account has its own data on the device, so people sharing a phone never see each other’s recipes.',
       'Shopping list changes made offline are saved on the device and synced automatically once you are back online.',
       'An indicator shows when you are offline and how many changes are waiting to sync.',
       'You stay signed in while offline.',
@@ -269,7 +271,7 @@ const pl: FeatureSection[] = [
       'Usuń posiłek albo przejdź z planu wprost do przepisu.',
       'Przeglądaj poprzednie i kolejne tygodnie, a jednym kliknięciem wróć do bieżącego.',
       'Dodaj zaplanowany posiłek do Kalendarza Google — wydarzenie otwiera się z gotową godziną i linkiem do przepisu, bez przyznawania dostępu do kalendarza.',
-      'Ostatnio wczytany tydzień pozostaje dostępny offline.',
+      'Otwierane tygodnie zapisują się na urządzeniu i pozostają dostępne offline.',
     ],
   },
   {
@@ -308,7 +310,9 @@ const pl: FeatureSection[] = [
     summary: 'Przydatne nawet w sklepie bez zasięgu.',
     items: [
       'Zainstaluj aplikację na telefonie lub komputerze jak zwykłą aplikację.',
-      'Przepisy, plany i lista zakupów pozostają dostępne bez połączenia.',
+      'Przepisy, zaplanowane przepisy i plan posiłków otwierają się od razu z urządzenia, a potem odświeżają z serwera — i pozostają dostępne bez połączenia.',
+      'Dodawaj, edytuj i usuwaj przepisy offline: zmiany zapisują się na urządzeniu i synchronizują automatycznie po powrocie sieci. Jeśli ten sam przepis zmieniono w międzyczasie gdzie indziej, wygrywa najnowsza zmiana.',
+      'Każde konto ma na urządzeniu własne dane, więc osoby korzystające z jednego telefonu nie widzą swoich przepisów nawzajem.',
       'Zmiany na liście zakupów zrobione offline zapisują się na urządzeniu i synchronizują automatycznie po powrocie sieci.',
       'Wskaźnik pokazuje brak połączenia i liczbę zmian czekających na synchronizację.',
       'Pozostajesz zalogowany również offline.',

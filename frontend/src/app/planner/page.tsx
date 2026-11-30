@@ -33,8 +33,10 @@ import type { RecipeSummary } from '../../components/RecipeCards';
 import { OfflineIndicator } from '../../components/OfflineIndicator';
 import { AppHeader } from '../../components/AppHeader';
 import { useTranslation } from '../../i18n/LanguageProvider';
-import { useOnline } from '../../lib/useOnline';
-import { readOffline, writeOffline } from '../../lib/offlineStore';
+import { isOnlineNow, useOnline } from '../../lib/useOnline';
+import { getLocalRecipes, isLocalRecipeId, readLocal, writeLocal } from '../../lib/localDb';
+import { refreshRecipes } from '../../lib/recipeSync';
+import { useLocalUserId } from '../../lib/useLocalUser';
 import { isoDate, startOfWeek, addDays, weekDays } from '../../lib/week';
 import { googleCalendarEventUrl } from '../../lib/googleCalendarLink';
 
@@ -53,6 +55,7 @@ export default function PlannerPage() {
   const { status } = useSession();
   const { t, locale } = useTranslation();
   const online = useOnline();
+  const userId = useLocalUserId();
 
   const [weekStart, setWeekStart] = useState(() => isoDate(startOfWeek(new Date())));
   const [entries, setEntries] = useState<PlanEntry[]>([]);
@@ -87,9 +90,27 @@ export default function PlannerPage() {
     }
   }, [status, online, router]);
 
+  /** Local first: show the week saved on this device, then refresh it from the server. */
   const loadWeek = useCallback(async () => {
-    setLoading(true);
+    if (!userId) return;
     setError(null);
+    const cached = await readLocal<PlanEntry[]>(userId, planCacheKey(weekStart));
+    if (cached) {
+      setEntries(cached);
+      setLoading(false);
+    } else {
+      setEntries([]);
+      setLoading(true);
+    }
+
+    // online starts optimistic on the first render, so also ask the browser.
+    if (!online || !isOnlineNow()) {
+      setUsingOfflineCopy(Boolean(cached));
+      if (!cached) setError(t('planner.loadError'));
+      setLoading(false);
+      return;
+    }
+
     try {
       const res = await fetch(
         `/api/meal-plans?from=${encodeURIComponent(weekStart)}&to=${encodeURIComponent(weekEnd)}`,
@@ -108,15 +129,11 @@ export default function PlannerPage() {
         throw new Error(json.error || t('planner.loadError'));
       }
       setEntries(json.data);
-      writeOffline(planCacheKey(weekStart), json.data);
+      await writeLocal(userId, planCacheKey(weekStart), json.data);
       setUsingOfflineCopy(false);
     } catch (e) {
-      // Fall back to the last successful load so the week stays readable offline.
-      const cached = readOffline<PlanEntry[]>(planCacheKey(weekStart));
       if (cached) {
-        setEntries(cached);
         setUsingOfflineCopy(true);
-        setError(null);
       } else {
         setError(e instanceof Error ? e.message : t('planner.loadError'));
         setEntries([]);
@@ -124,41 +141,40 @@ export default function PlannerPage() {
     } finally {
       setLoading(false);
     }
-  }, [weekStart, weekEnd, router, t]);
+  }, [userId, online, weekStart, weekEnd, router, t]);
 
   useEffect(() => {
-    if (status === 'authenticated') {
+    if (userId) {
       void loadWeek();
     } else if (status === 'unauthenticated') {
-      if (!online) {
-        const cached = readOffline<PlanEntry[]>(planCacheKey(weekStart));
-        if (cached) {
-          setEntries(cached);
-          setUsingOfflineCopy(true);
-        }
-      }
       setLoading(false);
     }
-  }, [status, online, weekStart, loadWeek]);
+  }, [userId, status, loadWeek]);
 
-  // The picker needs the full recipe list; it is only used inside the dialog.
+  // The picker needs the recipe list: the device's copy first, then the server's.
+  // Recipes created offline cannot be planned until they have synced.
   useEffect(() => {
-    if (status !== 'authenticated') return;
+    if (!userId) return;
+    let active = true;
+    const show = (list: RecipeSummary[]) => {
+      if (active) setRecipes(list.filter((recipe) => !isLocalRecipeId(recipe.id)));
+    };
 
     const loadRecipes = async () => {
+      show(await getLocalRecipes(userId));
+      if (!online || !isOnlineNow()) return;
       try {
-        const res = await fetch('/api/recipes', { cache: 'no-store' });
-        const json = (await res.json()) as { success?: boolean; data?: RecipeSummary[] };
-        if (res.ok && json.success && Array.isArray(json.data)) {
-          setRecipes(json.data);
-        }
-      } catch (e) {
-        console.error('Error loading recipes for the planner:', e);
+        show(await refreshRecipes(userId));
+      } catch {
+        // The copy on this device is good enough for picking a recipe.
       }
     };
 
     void loadRecipes();
-  }, [status]);
+    return () => {
+      active = false;
+    };
+  }, [userId, online]);
 
   /** Opens Google Calendar with one event per meal, pre-filled and unsaved. */
   const openInGoogleCalendar = (entry: PlanEntry) => {
@@ -192,7 +208,7 @@ export default function PlannerPage() {
       }
       const next = entries.filter((item) => item.id !== entry.id);
       setEntries(next);
-      writeOffline(planCacheKey(weekStart), next);
+      if (userId) await writeLocal(userId, planCacheKey(weekStart), next);
     } catch (e) {
       setError(e instanceof Error ? e.message : t('planner.updateFailed'));
     } finally {
