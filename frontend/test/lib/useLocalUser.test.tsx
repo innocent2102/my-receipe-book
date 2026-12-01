@@ -1,11 +1,17 @@
 import { act, renderHook, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getOutbox, notifyLocalChanges, saveLocalRecipe } from '@/lib/localDb';
-import { useLocalChanges, useLocalUserId, usePendingRecipeChanges } from '@/lib/useLocalUser';
+import {
+  useLocalChanges,
+  useLocalUserId,
+  usePendingRecipeChanges,
+  useSignInRequired,
+} from '@/lib/useLocalUser';
+import { SessionRevalidator } from '@/lib/sessionRevalidation';
 import { RecipeSync } from '@/components/RecipeSync';
 import { writeOffline, readOffline } from '@/lib/offlineStore';
 import { jsonResponse, stubFetch } from '../utils/render';
-import { sessionState, signedIn } from '../utils/nextMocks';
+import { getSession, sessionState, signedIn } from '../utils/nextMocks';
 
 const LAST_USER_KEY = 'recipe-book.lastUserId';
 const values = { title: 'Tea', ingredients: [], instructions: [] };
@@ -45,6 +51,66 @@ describe('useLocalUserId', () => {
     localStorage.setItem(LAST_USER_KEY, 'u1');
     const { result } = renderHook(() => useLocalUserId());
     expect(result.current).toBeNull();
+  });
+});
+
+describe('useSignInRequired', () => {
+  it('asks for sign-in only when signed out and really online', () => {
+    setOnline(true);
+    expect(renderHook(() => useSignInRequired()).result.current).toBe(true);
+
+    signedIn();
+    expect(renderHook(() => useSignInRequired()).result.current).toBe(false);
+  });
+
+  it('never asks for sign-in offline, not even on the first render of a page', () => {
+    setOnline(false);
+    const seen: boolean[] = [];
+    renderHook(() => seen.push(useSignInRequired()));
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((value) => value === false)).toBe(true);
+  });
+});
+
+describe('SessionRevalidator', () => {
+  function renderGuarded() {
+    return renderHook(() => ({ signIn: useSignInRequired(), userId: useLocalUserId() }), {
+      wrapper: ({ children }) => <SessionRevalidator>{children}</SessionRevalidator>,
+    });
+  }
+
+  it('holds the login redirect and reloads the session when the connection returns', async () => {
+    localStorage.setItem(LAST_USER_KEY, 'u1');
+    setOnline(true);
+    getSession.mockResolvedValue({ user: { id: 'u1' }, expires: '2999-01-01' });
+    const storageEvents: StorageEvent[] = [];
+    const onStorage = (event: Event) => storageEvents.push(event as StorageEvent);
+    window.addEventListener('storage', onStorage);
+    const { result } = renderGuarded();
+
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+
+    expect(result.current.signIn).toBe(false);
+    await waitFor(() => expect(result.current.userId).toBe('u1'));
+    await waitFor(() => expect(storageEvents).toHaveLength(1));
+    expect(getSession).toHaveBeenCalledWith({ broadcast: false });
+    expect(JSON.parse(storageEvents[0].newValue ?? '{}')).toMatchObject({ event: 'session' });
+    expect(result.current.signIn).toBe(false);
+    window.removeEventListener('storage', onStorage);
+  });
+
+  it('asks for sign-in again when the server confirms the session is gone', async () => {
+    setOnline(true);
+    const { result } = renderGuarded();
+
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    expect(result.current.signIn).toBe(false);
+
+    await waitFor(() => expect(result.current.signIn).toBe(true));
   });
 });
 

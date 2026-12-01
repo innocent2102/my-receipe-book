@@ -23,7 +23,7 @@ import { AppHeader } from '../../components/AppHeader';
 import { useTranslation } from '../../i18n/LanguageProvider';
 import { isOnlineNow, useOnline } from '../../lib/useOnline';
 import { readLocal, writeLocal } from '../../lib/localDb';
-import { useLocalUserId } from '../../lib/useLocalUser';
+import { useLocalUserId, useSignInRequired } from '../../lib/useLocalUser';
 
 const PLANNED_CACHE_KEY = 'planned.list';
 
@@ -32,6 +32,7 @@ export default function PlannedPage() {
   const { status } = useSession();
   const { t, tPlural } = useTranslation();
   const online = useOnline();
+  const signInRequired = useSignInRequired();
   const userId = useLocalUserId();
 
   const [recipes, setRecipes] = useState<RecipeSummary[]>([]);
@@ -43,10 +44,10 @@ export default function PlannedPage() {
   const [groceryAdded, setGroceryAdded] = useState<number | null>(null);
 
   useEffect(() => {
-    if (status === 'unauthenticated' && online) {
+    if (signInRequired) {
       router.replace('/login?callbackUrl=%2Fplanned');
     }
-  }, [status, online, router]);
+  }, [signInRequired, router]);
 
   /** Local first: show the plan saved on this device, then refresh it from the server. */
   const loadPlanned = useCallback(async () => {
@@ -130,7 +131,7 @@ export default function PlannedPage() {
     }
   };
 
-  if (status === 'unauthenticated' && online) {
+  if (signInRequired) {
     return null;
   }
 

@@ -45,6 +45,7 @@ import { RequestError, UnauthorizedError, refreshRecipe } from '../../../lib/rec
 import {
   useLocalChanges,
   useLocalUserId,
+  useSignInRequired,
   usePendingRecipeChanges,
 } from '../../../lib/useLocalUser';
 
@@ -57,6 +58,7 @@ export default function RecipeDetailPage() {
   const { status } = useSession();
   const { t, tPlural } = useTranslation();
   const online = useOnline();
+  const signInRequired = useSignInRequired();
   const userId = useLocalUserId();
   const pendingChanges = usePendingRecipeChanges(userId);
   const [recipe, setRecipe] = useState<RecipeDetail | null>(null);
@@ -73,10 +75,10 @@ export default function RecipeDetailPage() {
   const callbackUrl = recipeId ? `/recipes/${encodeURIComponent(recipeId)}` : '/recipes';
 
   useEffect(() => {
-    if (status === 'unauthenticated' && online) {
+    if (signInRequired) {
       router.replace(`/login?callbackUrl=${encodeURIComponent(callbackUrl)}`);
     }
-  }, [status, online, router, callbackUrl]);
+  }, [signInRequired, router, callbackUrl]);
 
   /** Shows the copy saved on this device. Returns whether there was one. */
   const showLocalCopy = useCallback(async () => {
@@ -161,7 +163,7 @@ export default function RecipeDetailPage() {
     void showLocalCopy();
   });
 
-  if (status === 'unauthenticated' && online) {
+  if (signInRequired) {
     return null;
   }
 

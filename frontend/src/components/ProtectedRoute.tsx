@@ -4,16 +4,18 @@ import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { CircularProgress, Box } from '@mui/material';
+import { useSignInRequired } from '@/lib/useLocalUser';
 
 export function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { data: session, status } = useSession();
+  const { status } = useSession();
+  const signInRequired = useSignInRequired();
   const router = useRouter();
 
   useEffect(() => {
-    if (status === 'unauthenticated') {
+    if (signInRequired) {
       router.push('/login');
     }
-  }, [status, router]);
+  }, [signInRequired, router]);
 
   if (status === 'loading') {
     return (
@@ -30,7 +32,7 @@ export function ProtectedRoute({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (status === 'unauthenticated') {
+  if (signInRequired) {
     return null;
   }
 

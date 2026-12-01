@@ -248,7 +248,11 @@ implementation so the list is easy to keep up to date.
 - **Installable PWA** with service worker and runtime caching (`frontend/next.config.js`,
   `frontend/public/manifest.json`). Recipe, planned and meal-plan API calls are `NetworkOnly` in
   the service worker: their offline copy lives in the per-user on-device database instead.
-- **Cached session** so losing connection does not bounce you to the login page.
+- **Cached session** so losing connection does not bounce you to the login page. Pages redirect
+  only through `useSignInRequired()` (`frontend/src/lib/useLocalUser.ts`): never while the
+  browser is offline (the root page opens `/recipes` instead), and not while
+  `SessionRevalidator` (`frontend/src/lib/sessionRevalidation.tsx`) re-checks a session that
+  next-auth lost to a failed offline refetch once the connection returns.
 - **Local-first recipes** — the recipe list, recipe details, planned recipes and the meal
   planner are read from an on-device IndexedDB database first (shown instantly) and then
   refreshed from the server (`frontend/src/lib/localDb.ts`, via `idb`). There is one database

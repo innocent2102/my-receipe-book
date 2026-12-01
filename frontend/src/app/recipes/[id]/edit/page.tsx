@@ -18,7 +18,7 @@ import { useSession } from 'next-auth/react';
 import { useTranslation } from '../../../../i18n/LanguageProvider';
 import type { TranslationKey } from '../../../../i18n/translations';
 import { useOnline } from '../../../../lib/useOnline';
-import { useLocalUserId } from '../../../../lib/useLocalUser';
+import { useLocalUserId, useSignInRequired } from '../../../../lib/useLocalUser';
 import { getLocalRecipe, isLocalRecipeId, type LocalRecipe } from '../../../../lib/localDb';
 import {
   OfflineError,
@@ -35,6 +35,7 @@ export default function EditRecipePage() {
   const { status } = useSession();
   const { t } = useTranslation();
   const online = useOnline();
+  const signInRequired = useSignInRequired();
   const userId = useLocalUserId();
   const [initialValues, setInitialValues] = useState<RecipeFormValues | null>(null);
   const [loading, setLoading] = useState(true);
@@ -45,10 +46,10 @@ export default function EditRecipePage() {
   const callbackUrl = `${detailUrl}/edit`;
 
   useEffect(() => {
-    if (status === 'unauthenticated' && online) {
+    if (signInRequired) {
       router.replace(`/login?callbackUrl=${encodeURIComponent(callbackUrl)}`);
     }
-  }, [status, online, router, callbackUrl]);
+  }, [signInRequired, router, callbackUrl]);
 
   /**
    * Starts from the freshest copy available: the server's when online (so an
@@ -143,7 +144,7 @@ export default function EditRecipePage() {
     router.refresh();
   };
 
-  if (status === 'unauthenticated' && online) {
+  if (signInRequired) {
     return null;
   }
 

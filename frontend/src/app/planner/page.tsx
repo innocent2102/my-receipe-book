@@ -36,7 +36,7 @@ import { useTranslation } from '../../i18n/LanguageProvider';
 import { isOnlineNow, useOnline } from '../../lib/useOnline';
 import { getLocalRecipes, isLocalRecipeId, readLocal, writeLocal } from '../../lib/localDb';
 import { refreshRecipes } from '../../lib/recipeSync';
-import { useLocalUserId } from '../../lib/useLocalUser';
+import { useLocalUserId, useSignInRequired } from '../../lib/useLocalUser';
 import { isoDate, startOfWeek, addDays, weekDays } from '../../lib/week';
 import { googleCalendarEventUrl } from '../../lib/googleCalendarLink';
 
@@ -55,6 +55,7 @@ export default function PlannerPage() {
   const { status } = useSession();
   const { t, locale } = useTranslation();
   const online = useOnline();
+  const signInRequired = useSignInRequired();
   const userId = useLocalUserId();
 
   const [weekStart, setWeekStart] = useState(() => isoDate(startOfWeek(new Date())));
@@ -85,10 +86,10 @@ export default function PlannerPage() {
   const currentWeekStart = isoDate(startOfWeek(new Date()));
 
   useEffect(() => {
-    if (status === 'unauthenticated' && online) {
+    if (signInRequired) {
       router.replace('/login?callbackUrl=%2Fplanner');
     }
-  }, [status, online, router]);
+  }, [signInRequired, router]);
 
   /** Local first: show the week saved on this device, then refresh it from the server. */
   const loadWeek = useCallback(async () => {
@@ -216,7 +217,7 @@ export default function PlannerPage() {
     }
   };
 
-  if (status === 'unauthenticated' && online) {
+  if (signInRequired) {
     return null;
   }
 

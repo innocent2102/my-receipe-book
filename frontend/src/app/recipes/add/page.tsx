@@ -16,15 +16,14 @@ import CloseIcon from '@mui/icons-material/Close';
 import { RecipeForm, RecipeFormValues } from '../../../components/RecipeForm';
 import { takeImportDraft, type ImportedRecipeDraft } from '../../../lib/importDraft';
 import { useTranslation } from '../../../i18n/LanguageProvider';
-import { useOnline } from '../../../lib/useOnline';
-import { useLocalUserId } from '../../../lib/useLocalUser';
+import { useLocalUserId, useSignInRequired } from '../../../lib/useLocalUser';
 import { RequestError, UnauthorizedError, saveRecipe } from '../../../lib/recipeSync';
 
 export default function AddRecipePage() {
   const router = useRouter();
   const { status } = useSession();
   const { t } = useTranslation();
-  const online = useOnline();
+  const signInRequired = useSignInRequired();
   const userId = useLocalUserId();
   const [draft, setDraft] = useState<ImportedRecipeDraft | null>(null);
   const [draftLoaded, setDraftLoaded] = useState(false);
@@ -40,10 +39,10 @@ export default function AddRecipePage() {
   }, []);
 
   useEffect(() => {
-    if (status === 'unauthenticated' && online) {
+    if (signInRequired) {
       router.replace('/login?callbackUrl=/recipes/add');
     }
-  }, [status, online, router]);
+  }, [signInRequired, router]);
 
   /** Saved on the server when online, otherwise on this device and synced later. */
   const handleSubmit = async (values: RecipeFormValues) => {
@@ -73,7 +72,7 @@ export default function AddRecipePage() {
     );
   }
 
-  if (status === 'unauthenticated' && online) {
+  if (signInRequired) {
     return null;
   }
 

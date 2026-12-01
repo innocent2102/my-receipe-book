@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useSession } from 'next-auth/react';
-import { useOnline } from './useOnline';
+import { isOnlineNow, useOnline } from './useOnline';
 import { countPending, subscribeLocalChanges } from './localDb';
+import { useSessionRevalidating } from './sessionRevalidation';
 
 const LAST_USER_KEY = 'recipe-book.lastUserId';
 
@@ -23,6 +24,7 @@ function readLastUserId(): string | null {
 export function useLocalUserId(): string | null {
   const { data, status } = useSession();
   const online = useOnline();
+  const revalidating = useSessionRevalidating();
   const sessionUserId =
     status === 'authenticated' ? (data?.user?.id ?? data?.user?.email ?? null) : null;
   const [lastUserId, setLastUserId] = useState<string | null>(null);
@@ -40,8 +42,21 @@ export function useLocalUserId(): string | null {
   }, [sessionUserId]);
 
   if (sessionUserId) return sessionUserId;
-  if (status === 'unauthenticated' && !online) return lastUserId;
+  if (status === 'unauthenticated' && (!online || revalidating)) return lastUserId;
   return null;
+}
+
+/**
+ * Whether a page should send the user to the login page. Only when the
+ * session is really gone: never while offline (the device's data is used
+ * instead) and not while a session lost to a dropped connection is re-checked.
+ */
+export function useSignInRequired(): boolean {
+  const { status } = useSession();
+  const online = useOnline();
+  const revalidating = useSessionRevalidating();
+  // `online` starts optimistic on a freshly mounted page, so ask the browser too.
+  return status === 'unauthenticated' && online && isOnlineNow() && !revalidating;
 }
 
 /** Calls `onChange` whenever the on-device database changes (e.g. after a sync). */

@@ -73,6 +73,7 @@ import {
 import {
   useLocalChanges,
   useLocalUserId,
+  useSignInRequired,
   usePendingRecipeChanges,
 } from '../../lib/useLocalUser';
 import { RecipeCards, ingredientNames, type RecipeSummary } from '../../components/RecipeCards';
@@ -100,6 +101,7 @@ export default function RecipesPage() {
   const { status } = useSession();
   const { t, tPlural } = useTranslation();
   const online = useOnline();
+  const signInRequired = useSignInRequired();
   const userId = useLocalUserId();
   const pendingChanges = usePendingRecipeChanges(userId);
   const [recipes, setRecipes] = useState<RecipeListItem[]>([]);
@@ -175,7 +177,7 @@ export default function RecipesPage() {
   };
 
   useEffect(() => {
-    if (status === 'unauthenticated' && online) {
+    if (signInRequired) {
       // Keep a shared link across sign-in so the import still opens afterwards.
       const search = window.location.search;
       router.replace(
@@ -184,7 +186,7 @@ export default function RecipesPage() {
           : '/login?callbackUrl=/recipes'
       );
     }
-  }, [status, online, router]);
+  }, [signInRequired, router]);
 
   // Opened from the system share sheet (Web Share Target, see public/manifest.json).
   useEffect(() => {
@@ -420,7 +422,7 @@ export default function RecipesPage() {
     }
   };
 
-  if (status === 'unauthenticated' && online) {
+  if (signInRequired) {
     return null;
   }
 

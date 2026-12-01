@@ -150,7 +150,7 @@ const en: FeatureSection[] = [
       'Each account has its own data on the device, so people sharing a phone never see each other’s recipes.',
       'Shopping list changes made offline are saved on the device and synced automatically once you are back online.',
       'An indicator shows when you are offline and how many changes are waiting to sync.',
-      'You stay signed in while offline.',
+      'You stay signed in while offline, and the app picks your session back up when the connection returns.',
     ],
   },
   {
@@ -315,7 +315,7 @@ const pl: FeatureSection[] = [
       'Każde konto ma na urządzeniu własne dane, więc osoby korzystające z jednego telefonu nie widzą swoich przepisów nawzajem.',
       'Zmiany na liście zakupów zrobione offline zapisują się na urządzeniu i synchronizują automatycznie po powrocie sieci.',
       'Wskaźnik pokazuje brak połączenia i liczbę zmian czekających na synchronizację.',
-      'Pozostajesz zalogowany również offline.',
+      'Pozostajesz zalogowany również offline, a po powrocie połączenia aplikacja sama odzyskuje Twoją sesję.',
     ],
   },
   {
