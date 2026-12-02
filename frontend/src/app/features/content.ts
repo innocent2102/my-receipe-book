@@ -145,6 +145,7 @@ const en: FeatureSection[] = [
     summary: 'Useful even in a shop with no signal.',
     items: [
       'Install the app on your phone or desktop like a native app.',
+      'Every page you have opened while online — and every recipe on your device — also opens offline, even after reloading or restarting the app.',
       'Recipes, planned recipes and the meal plan open instantly from your device and then refresh from the server — and stay available without a connection.',
       'Add, edit and delete recipes offline: changes are saved on the device and synced automatically once you are back online. If the same recipe was changed elsewhere in the meantime, the most recent change wins.',
       'Each account has its own data on the device, so people sharing a phone never see each other’s recipes.',
@@ -310,6 +311,7 @@ const pl: FeatureSection[] = [
     summary: 'Przydatne nawet w sklepie bez zasięgu.',
     items: [
       'Zainstaluj aplikację na telefonie lub komputerze jak zwykłą aplikację.',
+      'Każda strona otwarta wcześniej z dostępem do sieci — i każdy przepis zapisany na urządzeniu — działa też offline, nawet po odświeżeniu lub ponownym uruchomieniu aplikacji.',
       'Przepisy, zaplanowane przepisy i plan posiłków otwierają się od razu z urządzenia, a potem odświeżają z serwera — i pozostają dostępne bez połączenia.',
       'Dodawaj, edytuj i usuwaj przepisy offline: zmiany zapisują się na urządzeniu i synchronizują automatycznie po powrocie sieci. Jeśli ten sam przepis zmieniono w międzyczasie gdzie indziej, wygrywa najnowsza zmiana.',
       'Każde konto ma na urządzeniu własne dane, więc osoby korzystające z jednego telefonu nie widzą swoich przepisów nawzajem.',

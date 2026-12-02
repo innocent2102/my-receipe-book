@@ -25,12 +25,38 @@ const runtimeCaching = [
     urlPattern: /\/api\/(recipes|planned|meal-plans)(\/|\?|$)/i,
     handler: 'NetworkOnly',
   },
+  /**
+   * Page HTML gets its own cache so a reload works offline. Besides full page
+   * loads it stores the pages src/lib/offlinePages.ts fetches in the background
+   * (pages reached by in-app navigation and every recipe's detail page), which
+   * are never requested as documents otherwise. Without this, pages land in
+   * next-pwa's small shared "others" cache, where prefetched RSC payloads
+   * quickly evict them.
+   * (Serialized into the service worker, so it must not use outer variables.)
+   */
+  {
+    urlPattern: ({ request, url }) =>
+      self.origin === url.origin &&
+      !url.pathname.startsWith('/api/') &&
+      (request.mode === 'navigate' || request.headers.get('x-offline-page') === '1'),
+    handler: 'NetworkFirst',
+    options: {
+      cacheName: 'pages',
+      networkTimeoutSeconds: 5,
+      expiration: { maxEntries: 500, maxAgeSeconds: 60 * 60 * 24 * 30 },
+      // Next.js varies pages on RSC headers; a reload must match the stored page.
+      matchOptions: { ignoreVary: true },
+    },
+  },
   ...defaultRuntimeCaching,
 ];
 
 const withPWA = require('next-pwa')({
   dest: 'public',
-  register: true,
+  // Only works for the Pages Router; src/lib/offlinePages.ts registers the worker.
+  register: false,
+  // Next.js never serves this App Router manifest; precaching its 404 would fail the whole install.
+  buildExcludes: [/app-build-manifest\.json$/],
   skipWaiting: true,
   disable: process.env.NODE_ENV === 'development',
   runtimeCaching,
@@ -41,6 +67,10 @@ const nextConfig = {
   reactStrictMode: true,
   swcMinify: true,
   transpilePackages: ['@my-receipe-book/shared'],
+  env: {
+    // Lets src/lib/offlinePages.ts drop pages stored by an older build.
+    NEXT_PUBLIC_BUILD_STAMP: String(Date.now()),
+  },
 };
 
 module.exports = withSentryConfig(withPWA(nextConfig), {

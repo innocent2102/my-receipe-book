@@ -246,8 +246,20 @@ implementation so the list is easy to keep up to date.
 ## Offline support (PWA)
 
 - **Installable PWA** with service worker and runtime caching (`frontend/next.config.js`,
-  `frontend/public/manifest.json`). Recipe, planned and meal-plan API calls are `NetworkOnly` in
+  `frontend/public/manifest.json`). next-pwa's auto-registration only reaches the Pages Router
+  entry, so `registerServiceWorker()` in `frontend/src/lib/offlinePages.ts` registers
+  `/sw.js` (production builds only), and `app-build-manifest.json` is excluded from the precache
+  because Next.js never serves it (one failed precache request fails the whole install). Recipe, planned and meal-plan API calls are `NetworkOnly` in
   the service worker: their offline copy lives in the per-user on-device database instead.
+- **Offline page reloads** — page HTML is cached `NetworkFirst` in its own `pages` cache (up to
+  500 pages, 30 days). In-app navigation only fetches RSC payloads, so `OfflinePageCache`
+  (`frontend/src/lib/offlinePages.ts`) also fetches each newly visited page once per session
+  with an `X-Offline-Page` header that the service worker caches too. It also stores the detail
+  page of every synced recipe on the device (up to 400, skipping ones already cached), so a
+  recipe opened offline for the first time still loads from the device's data. Pages stored by
+  an older build are dropped once per build (`NEXT_PUBLIC_BUILD_STAMP`), since they point at
+  JavaScript the new service worker no longer keeps. Other pages never visited online still
+  need a connection.
 - **Cached session** so losing connection does not bounce you to the login page. Pages redirect
   only through `useSignInRequired()` (`frontend/src/lib/useLocalUser.ts`): never while the
   browser is offline (the root page opens `/recipes` instead), and not while
