@@ -34,31 +34,22 @@ import { downloadRecipeExport, slugify } from '../../../lib/recipeExport';
 import { useTranslation } from '../../../i18n/LanguageProvider';
 import { OfflineIndicator } from '../../../components/OfflineIndicator';
 import { useOnline } from '../../../lib/useOnline';
-import { readOffline, writeOffline } from '../../../lib/offlineStore';
+import {
+  getLocalRecipe,
+  isLocalRecipeId,
+  resolveSyncedId,
+  syncedRecipeId,
+  type LocalRecipe,
+} from '../../../lib/localDb';
+import { RequestError, UnauthorizedError, refreshRecipe } from '../../../lib/recipeSync';
+import {
+  useLocalChanges,
+  useLocalUserId,
+  useSignInRequired,
+  usePendingRecipeChanges,
+} from '../../../lib/useLocalUser';
 
-const DETAIL_CACHE_PREFIX = 'recipes.detail.';
-
-type Ingredient = {
-  id: string;
-  name: string;
-  amount: number;
-  unit: string;
-};
-
-type RecipeDetail = {
-  id: string;
-  title: string;
-  description?: string;
-  ingredients?: Ingredient[];
-  instructions?: string[];
-  prepTime?: number;
-  cookTime?: number;
-  servings?: number;
-  tags?: string[];
-  videoUrl?: string;
-  imageUrl?: string;
-  sourceUrl?: string;
-};
+type RecipeDetail = LocalRecipe;
 
 export default function RecipeDetailPage() {
   const router = useRouter();
@@ -67,6 +58,9 @@ export default function RecipeDetailPage() {
   const { status } = useSession();
   const { t, tPlural } = useTranslation();
   const online = useOnline();
+  const signInRequired = useSignInRequired();
+  const userId = useLocalUserId();
+  const pendingChanges = usePendingRecipeChanges(userId);
   const [recipe, setRecipe] = useState<RecipeDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -81,69 +75,99 @@ export default function RecipeDetailPage() {
   const callbackUrl = recipeId ? `/recipes/${encodeURIComponent(recipeId)}` : '/recipes';
 
   useEffect(() => {
-    if (status === 'unauthenticated' && online) {
+    if (signInRequired) {
       router.replace(`/login?callbackUrl=${encodeURIComponent(callbackUrl)}`);
     }
-  }, [status, online, router, callbackUrl]);
+  }, [signInRequired, router, callbackUrl]);
 
+  /** Shows the copy saved on this device. Returns whether there was one. */
+  const showLocalCopy = useCallback(async () => {
+    if (!recipeId || !userId) return false;
+    const local = await getLocalRecipe(userId, recipeId);
+    if (local) {
+      setRecipe(local);
+      return true;
+    }
+    // A recipe created offline gets a new id once it reaches the server.
+    if (isLocalRecipeId(recipeId)) {
+      const syncedId = await resolveSyncedId(userId, recipeId);
+      if (syncedId) {
+        router.replace(`/recipes/${encodeURIComponent(syncedId)}`);
+        return true;
+      }
+    }
+    return false;
+  }, [recipeId, userId, router]);
+
+  /** Local first: show the device's copy straight away, then refresh it from the server. */
   const loadRecipe = useCallback(async () => {
-    if (!recipeId) return;
-    setLoading(true);
+    if (!recipeId || !userId) return;
     setError(null);
+    const hasLocal = await showLocalCopy();
+    if (hasLocal) setLoading(false);
+
+    if (!online || isLocalRecipeId(recipeId)) {
+      setUsingOfflineCopy(hasLocal && !online);
+      if (!hasLocal) {
+        setError(isLocalRecipeId(recipeId) ? t('detail.notFound') : t('detail.loadError'));
+        setRecipe(null);
+      }
+      setLoading(false);
+      return;
+    }
+
     try {
-      const res = await fetch(`/api/recipes?id=${encodeURIComponent(recipeId)}`);
-      const json = (await res.json().catch(() => ({}))) as {
-        success?: boolean;
-        data?: RecipeDetail;
-        error?: string;
-      };
-      if (res.status === 401) {
+      const fresh = await refreshRecipe(userId, recipeId);
+      if (fresh) {
+        setRecipe(fresh);
+        setUsingOfflineCopy(false);
+      } else {
+        throw new RequestError(404);
+      }
+    } catch (e) {
+      if (e instanceof UnauthorizedError) {
         router.replace(`/login?callbackUrl=${encodeURIComponent(callbackUrl)}`);
         return;
       }
-      if (res.status === 404) {
-        throw new Error(t('detail.notFound'));
-      }
-      if (!res.ok || !json.success || !json.data) {
-        throw new Error(json.error || t('detail.loadError'));
-      }
-      setRecipe(json.data);
-      writeOffline(`${DETAIL_CACHE_PREFIX}${recipeId}`, json.data);
-      setUsingOfflineCopy(false);
-    } catch (e) {
-      const cached = readOffline<RecipeDetail>(`${DETAIL_CACHE_PREFIX}${recipeId}`);
-      if (cached) {
-        setRecipe(cached);
+      if (e instanceof RequestError && e.status === 404) {
+        setError(t('detail.notFound'));
+        setRecipe(null);
+        setUsingOfflineCopy(false);
+      } else if (hasLocal) {
         setUsingOfflineCopy(true);
-        setError(null);
       } else {
-        setError(e instanceof Error ? e.message : t('detail.loadError'));
+        setError(
+          e instanceof RequestError
+            ? e.serverMessage || t('detail.loadError')
+            : e instanceof Error
+              ? e.message
+              : t('detail.loadError')
+        );
         setRecipe(null);
       }
     } finally {
       setLoading(false);
     }
-  }, [recipeId, router, callbackUrl, t]);
+  }, [recipeId, userId, online, showLocalCopy, router, callbackUrl, t]);
 
   useEffect(() => {
-    if (status === 'authenticated') {
-      loadRecipe();
+    if (userId) {
+      void loadRecipe();
     } else if (status === 'unauthenticated') {
-      if (!online && recipeId) {
-        const cached = readOffline<RecipeDetail>(`${DETAIL_CACHE_PREFIX}${recipeId}`);
-        if (cached) {
-          setRecipe(cached);
-          setUsingOfflineCopy(true);
-        }
-      }
       setLoading(false);
     }
-  }, [status, online, recipeId, loadRecipe]);
+  }, [userId, status, loadRecipe]);
 
-  if (status === 'unauthenticated' && online) {
+  // Follows a background sync, e.g. the recipe receiving its server id.
+  useLocalChanges(() => {
+    void showLocalCopy();
+  });
+
+  if (signInRequired) {
     return null;
   }
 
+  const isLocalOnly = Boolean(recipe && isLocalRecipeId(recipe.id));
   const groceryCandidates = (recipe?.ingredients ?? []).filter(
     (ingredient) => ingredient.name.trim() !== ''
   );
@@ -154,7 +178,7 @@ export default function RecipeDetailPage() {
         title={t('detail.title')}
         back="/recipes"
         backLabel={t('detail.back')}
-        status={<OfflineIndicator online={online} />}
+        status={<OfflineIndicator online={online} pending={pendingChanges} />}
         actions={
           <>
             <Tooltip title={t('share.action')}>
@@ -162,7 +186,7 @@ export default function RecipeDetailPage() {
                 <IconButton
                   aria-label={t('share.action')}
                   onClick={() => setShareOpen(true)}
-                  disabled={!recipe || !online}
+                  disabled={!recipe || !online || isLocalOnly}
                 >
                   <ShareIcon />
                 </IconButton>
@@ -187,7 +211,6 @@ export default function RecipeDetailPage() {
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
       >
         <MenuItem
-          disabled={!online}
           onClick={() => {
             setMoreAnchor(null);
             if (recipe) router.push(`/recipes/${encodeURIComponent(recipe.id)}/edit`);
@@ -249,7 +272,7 @@ export default function RecipeDetailPage() {
                   variant="outlined"
                   startIcon={<CalendarMonthIcon />}
                   onClick={() => setPlanOpen(true)}
-                  disabled={!online}
+                  disabled={!online || isLocalOnly}
                 >
                   {t('detail.planMeal')}
                 </Button>
@@ -294,7 +317,7 @@ export default function RecipeDetailPage() {
 
       <AddToGroceryDialog
         open={groceryOpen}
-        recipeId={recipe?.id}
+        recipeId={syncedRecipeId(recipe?.id)}
         ingredients={groceryCandidates}
         onClose={() => setGroceryOpen(false)}
         onAdded={(count) => setGroceryAdded(count)}

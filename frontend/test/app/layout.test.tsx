@@ -48,6 +48,14 @@ describe('Home', () => {
     renderWithProviders(<Home />);
     expect(router.replace).toHaveBeenCalledWith('/login?callbackUrl=%2Frecipes');
   });
+
+  it('opens the recipes from this device instead of login when offline', () => {
+    vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+    renderWithProviders(<Home />);
+    expect(router.replace).toHaveBeenCalledWith('/recipes');
+    expect(router.replace).not.toHaveBeenCalledWith(expect.stringContaining('/login'));
+    vi.restoreAllMocks();
+  });
 });
 
 describe('Providers', () => {

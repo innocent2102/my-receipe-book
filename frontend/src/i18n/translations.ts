@@ -309,6 +309,7 @@ const en = {
   'offline.pending.many': '{count} changes waiting to be synced.',
   'offline.pending.other': '{count} changes waiting to be synced.',
   'offline.cachedRecipes': 'No connection — showing the copy saved on this device.',
+  'offline.changesQueued': 'Saved on this device — it will sync when you are back online.',
   'grocery.syncError': 'Your changes are saved on this device but could not be synced yet.',
 
   'nav.label': 'Main navigation',
@@ -681,6 +682,7 @@ const pl: Record<TranslationKey, string> = {
   'offline.pending.many': '{count} zmian czeka na synchronizację.',
   'offline.pending.other': '{count} zmian czeka na synchronizację.',
   'offline.cachedRecipes': 'Brak połączenia — pokazujemy kopię zapisaną na tym urządzeniu.',
+  'offline.changesQueued': 'Zapisano na tym urządzeniu — zsynchronizuje się po odzyskaniu połączenia.',
   'grocery.syncError': 'Zmiany są zapisane na urządzeniu, ale nie udało się ich jeszcze zsynchronizować.',
 
   'nav.label': 'Główna nawigacja',

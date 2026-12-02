@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import RecipesPage from '@/app/recipes/page';
 import { downloadRecipeExport } from '@/lib/recipeExport';
-import { readOffline, writeOffline } from '@/lib/offlineStore';
+import { applyServerRecipes, getLocalRecipes, getOutbox, readLocal, writeLocal, type LocalRecipe } from '@/lib/localDb';
 import { isoDate } from '@/lib/week';
 import { fetchCalls, jsonResponse, renderWithProviders, stubFetch, tr } from '../utils/render';
 import { router, signedIn } from '../utils/nextMocks';
@@ -27,6 +27,9 @@ const recipes = [
 ];
 
 type Handler = (url: string, init: RequestInit) => Response | undefined;
+
+/** Puts the recipes in the signed-in user's on-device database, as if synced earlier. */
+const seedDevice = () => applyServerRecipes('u1', recipes as unknown as LocalRecipe[]);
 
 /** Default backend: the recipe list, an empty planned list, a grocery list and meal plans. */
 function setup(handler: Handler = () => undefined, { authenticated = true } = {}) {
@@ -67,7 +70,7 @@ describe('RecipesPage', () => {
       await user.click(await loadedTitle());
       expect(router.push).toHaveBeenCalledWith('/recipes/r1');
       expect(screen.getByText(tr('recipes.collectionCount.other', { count: 3 }))).toBeInTheDocument();
-      expect(readOffline('recipes.list')).toEqual(recipes);
+      await waitFor(async () => expect((await getLocalRecipes('u1')).map((r) => r.id).sort()).toEqual(['r1', 'r2', 'r3']));
     });
 
     it('shows the empty state with create and import actions', async () => {
@@ -88,7 +91,7 @@ describe('RecipesPage', () => {
     });
 
     it('falls back to the cached list when loading fails', async () => {
-      writeOffline('recipes.list', recipes);
+      await seedDevice();
       setup((url, init) =>
         url === '/api/recipes' && !init.method ? jsonResponse({ success: false }, 502) : undefined
       );
@@ -101,17 +104,19 @@ describe('RecipesPage', () => {
       await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/login?callbackUrl=/recipes'));
     });
 
-    it('works read-only from the cache when offline without a session', async () => {
+    it('works from the on-device database when offline without a session', async () => {
       vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
-      writeOffline('recipes.list', recipes);
-      writeOffline('planned.ids', ['r1']);
+      window.localStorage.setItem('recipe-book.lastUserId', 'u1');
+      await seedDevice();
+      await writeLocal('u1', 'planned.ids', ['r1']);
       const { fetchMock } = setup(undefined, { authenticated: false });
 
       expect(await loadedTitle()).toBeInTheDocument();
       expect(fetchMock).not.toHaveBeenCalled();
       expect(screen.getByRole('button', { name: tr('planned.removeAria', { title: 'Pancakes' }) })).toBeDisabled();
-      expect(screen.getByRole('button', { name: tr('recipes.deleteAria', { title: 'Pancakes' }) })).toBeDisabled();
-      expect(screen.queryByText(tr('recipes.newRecipe'))).not.toBeInTheDocument();
+      // Edits and deletions are saved on the device and synced later.
+      expect(screen.getByRole('button', { name: tr('recipes.deleteAria', { title: 'Pancakes' }) })).toBeEnabled();
+      expect(screen.getByText(tr('recipes.newRecipe'))).toBeInTheDocument();
       expect(screen.queryByText(tr('recipes.inspire.title'))).not.toBeInTheDocument();
     });
   });
@@ -160,7 +165,7 @@ describe('RecipesPage', () => {
       await user.click(screen.getByRole('button', { name: tr('planned.removeAria', { title: 'Tomato soup' }) }));
       expect(await screen.findByRole('button', { name: tr('planned.addAria', { title: 'Tomato soup' }) })).toBeInTheDocument();
       expect(fetchCalls(fetchMock, 'DELETE', '/api/planned')[0].url).toBe('/api/planned?id=r2');
-      expect(readOffline('planned.ids')).toEqual(['r1']);
+      await waitFor(async () => expect(await readLocal('u1', 'planned.ids')).toEqual(['r1']));
     });
 
     it('reports a failed update', async () => {
@@ -172,7 +177,7 @@ describe('RecipesPage', () => {
     });
 
     it('uses the cached planned ids when the planned list cannot load', async () => {
-      writeOffline('planned.ids', ['r3']);
+      await writeLocal('u1', 'planned.ids', ['r3']);
       setup((url) => {
         if (url.startsWith('/api/planned')) throw new TypeError('offline');
         return undefined;
@@ -208,7 +213,6 @@ describe('RecipesPage', () => {
       ['404', () => jsonResponse({}, 404), tr('recipes.delete.notFound')],
       ['other errors', () => jsonResponse({}, 500), tr('recipes.delete.failed')],
       ['a backend message', () => jsonResponse({ error: 'In use' }, 409), 'In use'],
-      ['network failures', () => { throw new TypeError('offline'); }, tr('recipes.delete.network')],
     ])('keeps the dialog open and explains %s', async (_label, respond, message) => {
       const { user } = setup((url, init) =>
         url.startsWith('/api/recipes?id=') && init.method === 'DELETE' ? (respond as () => Response)() : undefined
@@ -218,6 +222,19 @@ describe('RecipesPage', () => {
       await user.click(within(dialog).getByRole('button', { name: tr('common.delete') }));
       expect(await within(dialog).findByText(message)).toBeInTheDocument();
       expect(screen.getByRole('heading', { name: 'Pancakes', hidden: true })).toBeInTheDocument();
+    });
+
+    it('keeps the deletion on the device when the server cannot be reached', async () => {
+      const { user } = setup((url, init) => {
+        if (url.startsWith('/api/recipes?id=') && init.method === 'DELETE') throw new TypeError('offline');
+        return undefined;
+      });
+      await user.click(await screen.findByRole('button', { name: tr('recipes.deleteAria', { title: 'Pancakes' }) }));
+      await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: tr('common.delete') }));
+
+      expect(await screen.findByText(tr('offline.changesQueued'))).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Pancakes' })).not.toBeInTheDocument();
+      expect(await getOutbox('u1')).toEqual([expect.objectContaining({ recipeId: 'r1', kind: 'delete' })]);
     });
 
     it('redirects to login when the session expired', async () => {
@@ -304,7 +321,7 @@ describe('RecipesPage', () => {
       expect(screen.queryByRole('heading', { name: 'Pancakes' })).not.toBeInTheDocument();
       expect(screen.queryByRole('heading', { name: 'Plain water' })).not.toBeInTheDocument();
       expect(screen.getByRole('heading', { name: 'Tomato soup' })).toBeInTheDocument();
-      expect(readOffline('recipes.list')).toEqual([recipes[1]]);
+      expect((await getLocalRecipes('u1')).map((r) => r.id)).toEqual(['r2']);
       expect(screen.queryByRole('toolbar')).not.toBeInTheDocument();
     });
 
@@ -325,7 +342,6 @@ describe('RecipesPage', () => {
     it.each([
       ['a backend message', () => jsonResponse({ success: false, error: 'No recipes selected' }, 400), 'No recipes selected'],
       ['other errors', () => jsonResponse({}, 500), tr('recipes.bulkDelete.failed')],
-      ['network failures', () => { throw new TypeError('offline'); }, tr('recipes.delete.network')],
     ])('keeps the dialog open and explains %s', async (_label, respond, message) => {
       const { user } = setup(bulkReply(respond as () => Response));
       const dialog = await selectAndConfirm(user, ['Pancakes']);
@@ -341,11 +357,20 @@ describe('RecipesPage', () => {
       await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/login?callbackUrl=/recipes'));
     });
 
-    it('cannot start selecting while offline', async () => {
+    it('deletes on the device while offline and queues the change for sync', async () => {
       vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
-      setup();
-      await loadedTitle();
-      expect(screen.getByRole('button', { name: tr('recipes.select.start') })).toBeDisabled();
+      await seedDevice();
+      const { fetchMock, user } = setup();
+      const dialog = await selectAndConfirm(user, ['Pancakes', 'Plain water']);
+      await user.click(within(dialog).getByRole('button', { name: tr('common.delete') }));
+
+      expect(await screen.findByText(new RegExp(tr('offline.changesQueued')))).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Pancakes' })).not.toBeInTheDocument();
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect((await getOutbox('u1')).map(({ recipeId, kind }) => ({ recipeId, kind }))).toEqual([
+        { recipeId: 'r1', kind: 'delete' },
+        { recipeId: 'r3', kind: 'delete' },
+      ]);
     });
   });
 
@@ -400,7 +425,10 @@ describe('RecipesPage', () => {
       await loadedTitle();
       await user.click(moreMenu());
       await user.click(screen.getByRole('menuitem', { name: tr('recipes.exportAll') }));
-      expect(downloadRecipeExport).toHaveBeenCalledWith(recipes, 'my-recipes-2024-05-06');
+      expect(downloadRecipeExport).toHaveBeenCalledWith(
+        expect.arrayContaining(recipes.map((recipe) => expect.objectContaining(recipe))),
+        'my-recipes-2024-05-06'
+      );
     });
 
     it('opens the import-from-link dialog', async () => {

@@ -21,8 +21,9 @@ import { RecipeCards, type RecipeSummary } from '../../components/RecipeCards';
 import { OfflineIndicator } from '../../components/OfflineIndicator';
 import { AppHeader } from '../../components/AppHeader';
 import { useTranslation } from '../../i18n/LanguageProvider';
-import { useOnline } from '../../lib/useOnline';
-import { readOffline, writeOffline } from '../../lib/offlineStore';
+import { isOnlineNow, useOnline } from '../../lib/useOnline';
+import { readLocal, writeLocal } from '../../lib/localDb';
+import { useLocalUserId, useSignInRequired } from '../../lib/useLocalUser';
 
 const PLANNED_CACHE_KEY = 'planned.list';
 
@@ -31,6 +32,8 @@ export default function PlannedPage() {
   const { status } = useSession();
   const { t, tPlural } = useTranslation();
   const online = useOnline();
+  const signInRequired = useSignInRequired();
+  const userId = useLocalUserId();
 
   const [recipes, setRecipes] = useState<RecipeSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -41,14 +44,31 @@ export default function PlannedPage() {
   const [groceryAdded, setGroceryAdded] = useState<number | null>(null);
 
   useEffect(() => {
-    if (status === 'unauthenticated' && online) {
+    if (signInRequired) {
       router.replace('/login?callbackUrl=%2Fplanned');
     }
-  }, [status, online, router]);
+  }, [signInRequired, router]);
 
+  /** Local first: show the plan saved on this device, then refresh it from the server. */
   const loadPlanned = useCallback(async () => {
-    setLoading(true);
+    if (!userId) return;
     setError(null);
+    const cached = await readLocal<RecipeSummary[]>(userId, PLANNED_CACHE_KEY);
+    if (cached) {
+      setRecipes(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
+    // online starts optimistic on the first render, so also ask the browser.
+    if (!online || !isOnlineNow()) {
+      setUsingOfflineCopy(Boolean(cached));
+      if (!cached) setError(t('planned.loadError'));
+      setLoading(false);
+      return;
+    }
+
     try {
       const res = await fetch('/api/planned', { cache: 'no-store' });
       const json = (await res.json()) as {
@@ -64,15 +84,11 @@ export default function PlannedPage() {
         throw new Error(json.error || t('planned.loadError'));
       }
       setRecipes(json.data);
-      writeOffline(PLANNED_CACHE_KEY, json.data);
+      await writeLocal(userId, PLANNED_CACHE_KEY, json.data);
       setUsingOfflineCopy(false);
     } catch (e) {
-      // Fall back to the last successful load so the plan stays readable offline.
-      const cached = readOffline<RecipeSummary[]>(PLANNED_CACHE_KEY);
-      if (cached && cached.length > 0) {
-        setRecipes(cached);
+      if (cached) {
         setUsingOfflineCopy(true);
-        setError(null);
       } else {
         setError(e instanceof Error ? e.message : t('planned.loadError'));
         setRecipes([]);
@@ -80,22 +96,15 @@ export default function PlannedPage() {
     } finally {
       setLoading(false);
     }
-  }, [router, t]);
+  }, [userId, online, router, t]);
 
   useEffect(() => {
-    if (status === 'authenticated') {
+    if (userId) {
       void loadPlanned();
     } else if (status === 'unauthenticated') {
-      if (!online) {
-        const cached = readOffline<RecipeSummary[]>(PLANNED_CACHE_KEY);
-        if (cached && cached.length > 0) {
-          setRecipes(cached);
-          setUsingOfflineCopy(true);
-        }
-      }
       setLoading(false);
     }
-  }, [status, online, loadPlanned]);
+  }, [userId, status, loadPlanned]);
 
   const handleRemove = async (recipeId: string) => {
     setRemovingId(recipeId);
@@ -114,7 +123,7 @@ export default function PlannedPage() {
       }
       const next = Array.isArray(json.data) ? json.data : recipes.filter((r) => r.id !== recipeId);
       setRecipes(next);
-      writeOffline(PLANNED_CACHE_KEY, next);
+      if (userId) await writeLocal(userId, PLANNED_CACHE_KEY, next);
     } catch (e) {
       setError(e instanceof Error ? e.message : t('planned.updateFailed'));
     } finally {
@@ -122,7 +131,7 @@ export default function PlannedPage() {
     }
   };
 
-  if (status === 'unauthenticated' && online) {
+  if (signInRequired) {
     return null;
   }
 

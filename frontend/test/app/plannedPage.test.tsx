@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import PlannedPage from '@/app/planned/page';
-import { readOffline, writeOffline } from '@/lib/offlineStore';
+import { readLocal, writeLocal } from '@/lib/localDb';
 import { fetchCalls, jsonResponse, renderWithProviders, stubFetch, tr } from '../utils/render';
 import { router, signedIn } from '../utils/nextMocks';
 
@@ -35,7 +35,7 @@ describe('PlannedPage', () => {
     const { user } = setup(loaded);
     await user.click(await screen.findByRole('heading', { name: 'Pancakes' }));
     expect(router.push).toHaveBeenCalledWith('/recipes/r1');
-    expect(readOffline('planned.list')).toEqual(planned);
+    await waitFor(async () => expect(await readLocal('u1', 'planned.list')).toEqual(planned));
     expect(screen.getByRole('button', { name: tr('grocery.addAria', { title: 'Water' }) })).toBeDisabled();
   });
 
@@ -52,7 +52,7 @@ describe('PlannedPage', () => {
   });
 
   it('falls back to the cached list when loading fails', async () => {
-    writeOffline('planned.list', planned);
+    await writeLocal('u1', 'planned.list', planned);
     setup(() => {
       throw new TypeError('offline');
     });
@@ -67,7 +67,8 @@ describe('PlannedPage', () => {
 
   it('shows the cached list offline without a session', async () => {
     vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
-    writeOffline('planned.list', planned);
+    window.localStorage.setItem('recipe-book.lastUserId', 'u1');
+    await writeLocal('u1', 'planned.list', planned);
     const { fetchMock } = setup(loaded, { authenticated: false });
     expect(await screen.findByRole('heading', { name: 'Pancakes' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: tr('planned.removeAria', { title: 'Pancakes' }) })).toBeDisabled();
@@ -82,7 +83,7 @@ describe('PlannedPage', () => {
 
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Pancakes' })).not.toBeInTheDocument());
     expect(fetchCalls(fetchMock, 'DELETE', '/api/planned')[0].url).toBe('/api/planned?id=r1');
-    expect(readOffline('planned.list')).toEqual([planned[1]]);
+    await waitFor(async () => expect(await readLocal('u1', 'planned.list')).toEqual([planned[1]]));
   });
 
   it('filters locally when the server returns no list, and reports failures', async () => {

@@ -28,6 +28,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useOnline } from '../../lib/useOnline';
+import { useSignInRequired } from '../../lib/useLocalUser';
 import { readOffline, writeOffline } from '../../lib/offlineStore';
 import {
   applyOp,
@@ -51,6 +52,7 @@ export default function GroceryPage() {
   const { status } = useSession();
   const { t, tPlural } = useTranslation();
   const online = useOnline();
+  const signInRequired = useSignInRequired();
   const [items, setItems] = useState<GroceryItem[]>([]);
   const [queue, setQueue] = useState<PendingOp[]>([]);
   const [ingredientOptions, setIngredientOptions] = useState<string[]>([]);
@@ -64,10 +66,10 @@ export default function GroceryPage() {
   // Offline the session endpoint may be unreachable, so never bounce the user
   // out of a list they are standing in a shop with.
   useEffect(() => {
-    if (status === 'unauthenticated' && online) {
+    if (signInRequired) {
       router.replace('/login?callbackUrl=%2Fgrocery');
     }
-  }, [status, online, router]);
+  }, [signInRequired, router]);
 
   /** Show the local copy immediately — the network is only ever a refresh. */
   useEffect(() => {
@@ -197,7 +199,7 @@ export default function GroceryPage() {
     setNewUnit('');
   };
 
-  if (status === 'unauthenticated' && online) {
+  if (signInRequired) {
     return null;
   }
 
