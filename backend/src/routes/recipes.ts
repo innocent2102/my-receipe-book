@@ -11,6 +11,7 @@ import {
   type AiRecipeExtractor,
 } from '../recipeImport/index.js';
 import { createOpenAiProvider, recipeAiConfigFromEnv } from '../recipeAi/index.js';
+import { canUseAiFeature } from '../aiFeatures.js';
 import { deleteUnusedImage, imageIdFromUrl } from './images.js';
 import { logger, reportError } from '../logging/index.js';
 
@@ -590,11 +591,16 @@ router.post('/from-url', async (req, res) => {
   }
 
   try {
-    const forceAi = req.body?.forceAi === true;
-    const aiExtractor = recipeAiExtractor() ?? undefined;
+    // Users without the entitlement get the regular import: no AI, no retry offer.
+    const retryEntitled = canUseAiFeature(userId, 'url_import_retry');
+    const forceAi = req.body?.forceAi === true && retryEntitled;
+    const configuredExtractor = recipeAiExtractor() ?? undefined;
+    const aiExtractor =
+      forceAi || canUseAiFeature(userId, 'url_import_fallback') ? configuredExtractor : undefined;
     const { draft, method, aiUsed } = await importRecipe(url, { aiExtractor, forceAi });
     // `aiAvailable` lets the dialog offer "Import again with AI" for a disappointing result.
-    return res.json({ success: true, data: draft, meta: { method, aiUsed, aiAvailable: Boolean(aiExtractor) } });
+    const aiAvailable = Boolean(configuredExtractor) && retryEntitled;
+    return res.json({ success: true, data: draft, meta: { method, aiUsed, aiAvailable } });
   } catch (e) {
     if (isImportError(e)) {
       return res.status(e.status).json({ success: false, error: e.message, code: e.code });

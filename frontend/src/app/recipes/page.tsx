@@ -46,6 +46,8 @@ import {
 import { PlanRecipeDialog } from '../../components/PlanRecipeDialog';
 import { isoDate } from '../../lib/week';
 import { ImportFromUrlDialog } from '../../components/ImportFromUrlDialog';
+import { AiBadge } from '../../components/AiBadge';
+import { useAiFeatures } from '../../lib/aiFeatures';
 import { AppHeader, floatingBottom } from '../../components/AppHeader';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
@@ -95,6 +97,7 @@ export default function RecipesPage() {
   const { status } = useSession();
   const { t, tPlural } = useTranslation();
   const online = useOnline();
+  const aiFeatures = useAiFeatures(status === 'authenticated' && online);
   const signInRequired = useSignInRequired();
   const userId = useLocalUserId();
   const pendingChanges = usePendingRecipeChanges(userId);
@@ -408,6 +411,7 @@ export default function RecipesPage() {
                   <AddLinkIcon fontSize="small" />
                 </ListItemIcon>
                 <ListItemText>{t('urlImport.action')}</ListItemText>
+                {aiFeatures.url_import_fallback ? <AiBadge /> : null}
               </MenuItem>
               <MenuItem
                 onClick={() => fileInputRef.current?.click()}

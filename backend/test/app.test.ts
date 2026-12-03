@@ -41,6 +41,7 @@ const PROTECTED: [method: 'get' | 'post' | 'put' | 'patch' | 'delete', path: str
   ['delete', '/api/share/recipe/some-id'],
   ['post', '/api/share/view/some-token/import'],
   ['post', '/api/images'],
+  ['get', '/api/ai-features'],
 ];
 
 describe('GET /api/health', () => {

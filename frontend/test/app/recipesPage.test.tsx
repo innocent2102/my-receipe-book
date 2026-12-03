@@ -38,6 +38,9 @@ function setup(handler: Handler = () => undefined, { authenticated = true } = {}
     const custom = handler(url, init);
     if (custom) return custom;
     const method = init.method ?? 'GET';
+    if (url === '/api/ai-features') {
+      return jsonResponse({ success: true, data: { url_import_fallback: true, url_import_retry: true } });
+    }
     if (url.startsWith('/api/grocery')) return jsonResponse({ success: true, data: { id: 'l', items: [] } });
     if (url.startsWith('/api/meal-plans')) return jsonResponse({ success: true }, 201);
     if (url === '/api/recipes' && method === 'GET') return jsonResponse({ success: true, data: recipes });
@@ -90,7 +93,7 @@ describe('RecipesPage', () => {
         url === '/api/recipes' && !init.method ? jsonResponse({ success: false }, 502) : undefined
       );
       expect(await loadedTitle()).toBeInTheDocument();
-      expect(screen.getByText(tr('offline.cachedRecipes'))).toBeInTheDocument();
+      expect(await screen.findByText(tr('offline.cachedRecipes'))).toBeInTheDocument();
     });
 
     it('redirects to login when the session expired', async () => {
@@ -397,6 +400,27 @@ describe('RecipesPage', () => {
       await user.click(moreMenu());
       await user.click(screen.getByRole('menuitem', { name: tr('urlImport.action') }));
       expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    });
+
+    it('marks the link import as an AI feature when the user can use the AI fallback', async () => {
+      const { user } = setup();
+      await loadedTitle();
+      await user.click(moreMenu());
+      const item = screen.getByRole('menuitem', { name: tr('urlImport.action') });
+      await waitFor(() => expect(within(item).getByText(tr('ai.badge'))).toBeInTheDocument());
+    });
+
+    it('shows no AI badge when the user has no AI features', async () => {
+      const { fetchMock, user } = setup((url) =>
+        url === '/api/ai-features'
+          ? jsonResponse({ success: true, data: { url_import_fallback: false, url_import_retry: false } })
+          : undefined
+      );
+      await loadedTitle();
+      await waitFor(() => expect(fetchCalls(fetchMock, 'GET', '/api/ai-features')).toHaveLength(1));
+      await user.click(moreMenu());
+      const item = screen.getByRole('menuitem', { name: tr('urlImport.action') });
+      expect(within(item).queryByText(tr('ai.badge'))).toBeNull();
     });
 
     it('opens the import dialog from the inspiration card', async () => {

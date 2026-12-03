@@ -236,6 +236,26 @@ implementation so the list is easy to keep up to date.
   from photos only needs a route and an upload UI. Switching vendors means another
   implementation of the interface.
 
+## AI features & entitlements
+
+AI features are flagged so they can later be sold as a subscription/payment add-on.
+
+- **Registry** — `AI_FEATURES` in `backend/src/aiFeatures.ts` lists every feature that calls an
+  AI model: `url_import_fallback` (AI reads pages without usable recipe data) and
+  `url_import_retry` ("Import again with AI"). New AI code must add an entry there.
+- **Entitlement gate** — `canUseAiFeature(userId, feature)` is checked before the model is
+  called; the policy currently allows every signed-in user and is the single place to plug in
+  subscriptions (`setAiEntitlementPolicy`). A user without the entitlement silently gets the
+  regular import: no AI fallback, `forceAi` is ignored and `meta.aiAvailable` is `false`, so the
+  dialog hides the retry button.
+- **`GET /api/ai-features`** (`backend/src/routes/aiFeatures.ts`, proxied by
+  `frontend/src/app/api/ai-features/route.ts`) returns per feature whether the user can use it
+  now (AI configured **and** entitled). The `useAiFeatures` hook (`frontend/src/lib/aiFeatures.ts`)
+  reads it; everything counts as unavailable until it loads or when offline.
+- **AI badge** — `AiBadge` (`frontend/src/components/AiBadge.tsx`) marks AI actions: "Import
+  again with AI" in the import dialog and "Import from a link" in the recipes menu (when the
+  AI fallback is available).
+
 ## Offline support (PWA)
 
 - **Installable PWA** with service worker and runtime caching (`frontend/next.config.js`,
@@ -345,6 +365,7 @@ All backend routes require the proxy headers and operate on the current user onl
 | POST | `/api/share/view/:token/import` | Save a shared recipe to your own book |
 | POST | `/api/images` | Upload a recipe photo (raw image bytes) |
 | GET | `/api/images/:id` | Read an uploaded photo (no sign-in required) |
+| GET | `/api/ai-features` | Which AI features the user can use now (`{ url_import_fallback, url_import_retry }`) |
 
 The matching Next.js proxy routes live in `frontend/src/app/api/`.
 

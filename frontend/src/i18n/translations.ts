@@ -256,6 +256,8 @@ const en = {
   'share.openSaved': 'Open recipe',
   'share.saveError': 'Could not save the recipe.',
   'share.alreadyYours': 'This recipe is already in your recipe book.',
+  'ai.badge': 'AI',
+  'ai.badgeHint': 'Uses AI',
   'urlImport.action': 'Import from a link',
   'urlImport.title': 'Import a recipe from a link',
   'urlImport.body':
@@ -617,6 +619,8 @@ const pl: Record<TranslationKey, string> = {
   'share.openSaved': 'Otwórz przepis',
   'share.saveError': 'Nie udało się zapisać przepisu.',
   'share.alreadyYours': 'Ten przepis jest już w Twojej książce kucharskiej.',
+  'ai.badge': 'AI',
+  'ai.badgeHint': 'Korzysta ze sztucznej inteligencji',
   'urlImport.action': 'Importuj z linku',
   'urlImport.title': 'Importuj przepis z linku',
   'urlImport.body':
