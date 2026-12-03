@@ -363,6 +363,9 @@ const en = {
   'detail.stepDoneAria': 'Mark step {number} as done',
   'detail.toShoppingList': 'Add to shopping list',
   'detail.planMeal': 'Plan meal',
+  'detail.downloadPdf': 'Download PDF',
+  'detail.print': 'Print',
+  'detail.pdfError': 'Could not create the PDF. Please try again.',
 } as const;
 
 export type TranslationKey = keyof typeof en;
@@ -727,6 +730,9 @@ const pl: Record<TranslationKey, string> = {
   'detail.stepDoneAria': 'Oznacz krok {number} jako wykonany',
   'detail.toShoppingList': 'Dodaj do listy zakupów',
   'detail.planMeal': 'Zaplanuj posiłek',
+  'detail.downloadPdf': 'Pobierz PDF',
+  'detail.print': 'Drukuj',
+  'detail.pdfError': 'Nie udało się utworzyć pliku PDF. Spróbuj ponownie.',
 };
 
 export const dictionaries: Record<Locale, Record<TranslationKey, string>> = { en, pl };

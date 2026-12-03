@@ -116,6 +116,8 @@ const en: FeatureSection[] = [
     summary: 'Your recipes stay yours.',
     items: [
       'Export all recipes to a single JSON file with a date in its name.',
+      'Download a recipe as a PDF from its ⋮ menu — a clean, text-only file with the times, servings, ingredients, steps and source.',
+      'Print a recipe from its ⋮ menu — only the text is printed, without photos, video or buttons.',
       'Import an exported file into any account — up to 500 recipes at a time.',
       'Invalid files are reported, recipes without a title are skipped, and you are told exactly how many were imported.',
       'Import a recipe from a website: paste the link and the app reads the recipe from the page.',
@@ -273,6 +275,8 @@ const pl: FeatureSection[] = [
     summary: 'Twoje przepisy należą do Ciebie.',
     items: [
       'Wyeksportuj wszystkie przepisy do jednego pliku JSON z datą w nazwie.',
+      'Pobierz przepis jako PDF z menu ⋮ — czysty plik z samym tekstem: czasy, porcje, składniki, kroki i źródło.',
+      'Wydrukuj przepis z menu ⋮ — drukowany jest tylko tekst, bez zdjęć, filmu i przycisków.',
       'Zaimportuj wyeksportowany plik na dowolne konto — do 500 przepisów naraz.',
       'Niepoprawne pliki są zgłaszane, przepisy bez tytułu pomijane, a na koniec widzisz dokładne podsumowanie.',
       'Zaimportuj przepis ze strony internetowej: wklej link, a aplikacja odczyta przepis ze strony.',

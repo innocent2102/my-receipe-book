@@ -36,12 +36,21 @@ implementation so the list is easy to keep up to date.
   results (all terms must match), with a live result count, a clear button and a dedicated
   "no matching recipes" state.
 - **Recipe detail view** with a hero photo, stat tiles (prep, cook, total time), large
-  "Add to shopping list" and "Plan meal" buttons, and share / edit / export in the header
+  "Add to shopping list" and "Plan meal" buttons, and share / edit / export / download PDF / print in the header
   (`frontend/src/app/recipes/[id]/page.tsx`, `frontend/src/components/RecipeView.tsx`). Sections
   with no content are hidden rather than showing an empty placeholder.
 - **Adjust servings while cooking** — for recipes with a saved serving count, use the plus and
   minus buttons in the ingredients section to scale quantities in the recipe detail and shared
   view. The selection is local to the view (`frontend/src/components/RecipeView.tsx`).
+- **Download a recipe as PDF** — "Download PDF" in the recipe's ⋮ menu builds a text-only A4 PDF
+  on the device with jsPDF (`frontend/src/lib/recipePdf.ts`): title, prep/cook/total time and
+  servings, ingredients, numbered steps and the source link — no photo, video, description or tags.
+  Noto Sans (`frontend/public/fonts/`, OFL) is embedded so Polish characters render correctly.
+  Amounts are for the recipe's saved servings.
+- **Print a recipe (text only)** — "Print" in the ⋮ menu (or the browser's own print / Ctrl+P)
+  prints the same text as the PDF. `frontend/src/components/RecipePrintView.tsx` portals a hidden
+  text-only copy (built with `recipePdfContent`) into `<body>`; the `@media print` rules in
+  `frontend/src/app/globals.css` hide everything else — header, photo, video and buttons.
 - **Cooking checklists** — tap ingredients to tick them off as they are ready and mark numbered
   steps as done. This is a cooking aid only, kept in the page state and reset when you open
   another recipe; it also works on shared links.

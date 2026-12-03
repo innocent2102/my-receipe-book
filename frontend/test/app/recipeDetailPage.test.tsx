@@ -3,6 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import RecipeDetailPage from '@/app/recipes/[id]/page';
 import { downloadRecipeExport } from '@/lib/recipeExport';
+import { downloadRecipePdf } from '@/lib/recipePdf';
 import { applyServerRecipe, getLocalRecipe } from '@/lib/localDb';
 import { isoDate } from '@/lib/week';
 import { fetchCalls, jsonResponse, renderWithProviders, stubFetch, tr } from '../utils/render';
@@ -11,6 +12,10 @@ import { navigation, router, signedIn } from '../utils/nextMocks';
 vi.mock('@/lib/recipeExport', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/recipeExport')>()),
   downloadRecipeExport: vi.fn(),
+}));
+vi.mock('@/lib/recipePdf', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/recipePdf')>()),
+  downloadRecipePdf: vi.fn(),
 }));
 
 const recipe = {
@@ -113,6 +118,42 @@ describe('RecipeDetailPage', () => {
       await user.click(screen.getByRole('menuitem', { name: tr('common.export') }));
       expect(downloadRecipeExport).toHaveBeenCalledWith([expect.objectContaining(recipe)], 'pancakes');
       await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+    });
+
+    it('downloads the recipe as a PDF in the current language', async () => {
+      vi.mocked(downloadRecipePdf).mockResolvedValue();
+      const { user } = setup();
+      await screen.findByRole('heading', { name: 'Pancakes' });
+      await user.click(screen.getByRole('button', { name: tr('recipes.moreActions') }));
+      await user.click(screen.getByRole('menuitem', { name: tr('detail.downloadPdf') }));
+      expect(downloadRecipePdf).toHaveBeenCalledWith(expect.objectContaining(recipe), expect.any(Function), 'en');
+      expect(screen.queryByText(tr('detail.pdfError'))).toBeNull();
+    });
+
+    it('says so when the PDF cannot be created', async () => {
+      vi.mocked(downloadRecipePdf).mockRejectedValue(new Error('font missing'));
+      const { user } = setup();
+      await screen.findByRole('heading', { name: 'Pancakes' });
+      await user.click(screen.getByRole('button', { name: tr('recipes.moreActions') }));
+      await user.click(screen.getByRole('menuitem', { name: tr('detail.downloadPdf') }));
+      expect(await screen.findByText(tr('detail.pdfError'))).toBeInTheDocument();
+    });
+
+    it('prints a text-only copy of the recipe', async () => {
+      const print = vi.fn();
+      vi.stubGlobal('print', print);
+      const { user } = setup();
+      await screen.findByRole('heading', { name: 'Pancakes' });
+      await user.click(screen.getByRole('button', { name: tr('recipes.moreActions') }));
+      await user.click(screen.getByRole('menuitem', { name: tr('detail.print') }));
+      expect(print).toHaveBeenCalledTimes(1);
+
+      const copy = screen.getByTestId('recipe-print');
+      expect(copy.parentElement).toBe(document.body);
+      expect(copy.querySelector('h1')).toHaveTextContent('Pancakes');
+      expect([...copy.querySelectorAll('ul li')].map((li) => li.textContent)).toEqual(['200 g Flour']);
+      expect([...copy.querySelectorAll('ol li')].map((li) => li.textContent)).toEqual(['Mix', 'Fry']);
+      expect(copy.querySelector('img, iframe, button')).toBeNull();
     });
 
     it('allows editing the saved copy while offline', async () => {
