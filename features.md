@@ -26,7 +26,8 @@ implementation so the list is easy to keep up to date.
 ## Recipes
 
 - **Recipe cards** in a responsive 1/2/3-column grid: recipes with a photo get a hero image with
-  tag, time and servings chips laid over it; recipes without one get a compact thumbnail row.
+  tag, time and servings chips laid over it; recipes without one get a tinted placeholder cover
+  of the same size with the same chips, so every card lines up.
   Every card shows an ingredient summary and round action buttons
   (`frontend/src/components/RecipeCards.tsx`, `frontend/src/app/recipes/page.tsx`).
 - **"New recipe" floating button** and an overflow (⋮) menu for link import, file import and
@@ -35,12 +36,21 @@ implementation so the list is easy to keep up to date.
   results (all terms must match), with a live result count, a clear button and a dedicated
   "no matching recipes" state.
 - **Recipe detail view** with a hero photo, stat tiles (prep, cook, total time), large
-  "Add to shopping list" and "Plan meal" buttons, and share / edit / export in the header
+  "Add to shopping list" and "Plan meal" buttons, and share / edit / export / download PDF / print in the header
   (`frontend/src/app/recipes/[id]/page.tsx`, `frontend/src/components/RecipeView.tsx`). Sections
   with no content are hidden rather than showing an empty placeholder.
 - **Adjust servings while cooking** — for recipes with a saved serving count, use the plus and
   minus buttons in the ingredients section to scale quantities in the recipe detail and shared
   view. The selection is local to the view (`frontend/src/components/RecipeView.tsx`).
+- **Download a recipe as PDF** — "Download PDF" in the recipe's ⋮ menu builds a text-only A4 PDF
+  on the device with jsPDF (`frontend/src/lib/recipePdf.ts`): title, prep/cook/total time and
+  servings, ingredients, numbered steps and the source link — no photo, video, description or tags.
+  Noto Sans (`frontend/public/fonts/`, OFL) is embedded so Polish characters render correctly.
+  Amounts are for the recipe's saved servings.
+- **Print a recipe (text only)** — "Print" in the ⋮ menu (or the browser's own print / Ctrl+P)
+  prints the same text as the PDF. `frontend/src/components/RecipePrintView.tsx` portals a hidden
+  text-only copy (built with `recipePdfContent`) into `<body>`; the `@media print` rules in
+  `frontend/src/app/globals.css` hide everything else — header, photo, video and buttons.
 - **Cooking checklists** — tap ingredients to tick them off as they are ready and mark numbered
   steps as done. This is a cooking aid only, kept in the page state and reset when you open
   another recipe; it also works on shared links.
@@ -87,9 +97,9 @@ implementation so the list is easy to keep up to date.
 - **Uploads are stored in the database** (table `recipe_images`, max 4 MB, JPG/PNG/WebP/GIF) and
   served from `/api/images/<id>`; the unguessable id is what protects the file, so shared
   recipes keep their photo without a sign-in (`backend/src/routes/images.ts`).
-- **Thumbnails with a tinted placeholder** in the planner, the import preview and recipe cards
-  without a photo (`frontend/src/components/RecipeThumbnail.tsx`); cards with a photo show it as
-  a hero image.
+- **Thumbnails with a tinted placeholder** in the planner and the import preview
+  (`frontend/src/components/RecipeThumbnail.tsx`); recipe cards show the photo as a hero image,
+  or a placeholder cover of the same 16:9 size (`frontend/src/components/RecipeCards.tsx`).
 - **Imported recipes pick up the site's photo** from JSON-LD, microdata or the page's
   `og:image`, so a link import arrives with a picture already attached.
 - **Replaced and deleted photos are cleaned up** once no recipe points at them any more.
@@ -232,29 +242,46 @@ implementation so the list is easy to keep up to date.
   `store: false`. The response carries `meta: { method, aiUsed, aiAvailable }` and the dialog warns the
   user to check AI-read drafts carefully.
 - **AI provider seam** — `RecipeAiProvider` (`backend/src/recipeAi/provider.ts`) accepts either
-  web-page text or cookbook photos (`source: 'photo'`, base64 images), so recognising recipes
-  from photos only needs a route and an upload UI. Switching vendors means another
-  implementation of the interface.
+  web-page text or cookbook photos (`source: 'photo'`, base64 images). Switching vendors means
+  another implementation of the interface.
+- **Recipe from a photo (AI)** — "Recipe from a photo" in the recipes ⋮ menu
+  (`frontend/src/components/ImportFromPhotoDialog.tsx`, `frontend/src/lib/recipePhoto.ts`,
+  proxy `frontend/src/app/api/recipes/from-photo/route.ts`, backend
+  `backend/src/recipeImport/photoImport.ts` and `POST /api/recipes/from-photo` in
+  `backend/src/routes/recipes.ts`). The user takes or chooses one photo of a printed recipe
+  (e.g. a cookbook page); the browser shrinks it to ≤2048 px and re-encodes it as JPEG when
+  needed (HEIC → JPEG where the browser can decode it), then sends the raw bytes (JPEG, PNG,
+  WebP or GIF, max 10 MB). The AI reads it with the same structured schema and ingredient
+  parser as the link import and the draft opens on the add page for review - nothing is saved
+  before that. The photo itself is not stored nor used as the recipe picture, and the request is
+  sent with `store: false`. Errors: `ai_not_entitled` (403), `unsupported_type` (415), `empty`
+  (400), too large (413), `rate_limited` (429, 5 photos per minute per user), `no_recipe_found`
+  (422) and `ai_unavailable` (503, also when `OPENAI_API_KEY` is not set). Logged as
+  `recipe_photo_import.succeeded` (photo type and size, provider, model, token usage, duration,
+  draft quality), `recipe_photo_import.failed` (code, reason, provider error) and
+  `recipe_photo_import.rate_limited`.
 
 ## AI features & entitlements
 
 AI features are flagged so they can later be sold as a subscription/payment add-on.
 
 - **Registry** — `AI_FEATURES` in `backend/src/aiFeatures.ts` lists every feature that calls an
-  AI model: `url_import_fallback` (AI reads pages without usable recipe data) and
-  `url_import_retry` ("Import again with AI"). New AI code must add an entry there.
+  AI model: `url_import_fallback` (AI reads pages without usable recipe data),
+  `url_import_retry` ("Import again with AI") and `photo_import` (recipe from a photo). New AI
+  code must add an entry there (and to `AI_FEATURE_IDS` in `frontend/src/lib/aiFeatures.ts`).
 - **Entitlement gate** — `canUseAiFeature(userId, feature)` is checked before the model is
   called; the policy currently allows every signed-in user and is the single place to plug in
   subscriptions (`setAiEntitlementPolicy`). A user without the entitlement silently gets the
   regular import: no AI fallback, `forceAi` is ignored and `meta.aiAvailable` is `false`, so the
-  dialog hides the retry button.
+  dialog hides the retry button. The photo import has no non-AI path, so it answers 403
+  `ai_not_entitled` and its menu item is hidden.
 - **`GET /api/ai-features`** (`backend/src/routes/aiFeatures.ts`, proxied by
   `frontend/src/app/api/ai-features/route.ts`) returns per feature whether the user can use it
   now (AI configured **and** entitled). The `useAiFeatures` hook (`frontend/src/lib/aiFeatures.ts`)
   reads it; everything counts as unavailable until it loads or when offline.
 - **AI badge** — `AiBadge` (`frontend/src/components/AiBadge.tsx`) marks AI actions: "Import
-  again with AI" in the import dialog and "Import from a link" in the recipes menu (when the
-  AI fallback is available).
+  again with AI" in the import dialog, "Import from a link" in the recipes menu (when the
+  AI fallback is available) and "Recipe from a photo" (menu item and dialog title).
 
 ## Offline support (PWA)
 
@@ -343,6 +370,7 @@ All backend routes require the proxy headers and operate on the current user onl
 | POST | `/api/recipes/import` | Bulk import (max 500, transactional) |
 | POST | `/api/recipes/bulk-delete` | Delete several recipes `{ ids }` (max 500, transactional) |
 | POST | `/api/recipes/from-url` | Build a recipe draft from a website link (AI fallback when configured; body `{ url, forceAi? }` - `forceAi` re-reads the page with AI; response `meta: { method, aiUsed, aiAvailable }`) |
+| POST | `/api/recipes/from-photo` | AI reads a recipe from a photo (raw JPEG/PNG/WebP/GIF body, max 10 MB, 5 per minute) and returns a draft; nothing is saved |
 | GET | `/api/ingredients` | Known ingredient names, optional `q` filter |
 | POST | `/api/ingredients` | Remember a new ingredient name |
 | DELETE | `/api/ingredients` | Forget an ingredient name |
@@ -365,7 +393,7 @@ All backend routes require the proxy headers and operate on the current user onl
 | POST | `/api/share/view/:token/import` | Save a shared recipe to your own book |
 | POST | `/api/images` | Upload a recipe photo (raw image bytes) |
 | GET | `/api/images/:id` | Read an uploaded photo (no sign-in required) |
-| GET | `/api/ai-features` | Which AI features the user can use now (`{ url_import_fallback, url_import_retry }`) |
+| GET | `/api/ai-features` | Which AI features the user can use now (`{ url_import_fallback, url_import_retry, photo_import }`) |
 
 The matching Next.js proxy routes live in `frontend/src/app/api/`.
 

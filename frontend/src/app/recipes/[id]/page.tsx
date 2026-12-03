@@ -19,10 +19,13 @@ import CalendarMonthIcon from '@mui/icons-material/CalendarMonthOutlined';
 import DownloadIcon from '@mui/icons-material/Download';
 import EditIcon from '@mui/icons-material/Edit';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
+import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdfOutlined';
+import PrintIcon from '@mui/icons-material/PrintOutlined';
 import ShoppingCartIcon from '@mui/icons-material/ShoppingCartOutlined';
 import ShareIcon from '@mui/icons-material/Share';
 import { AddToGroceryDialog } from '../../../components/AddToGroceryDialog';
 import { RecipeView } from '../../../components/RecipeView';
+import { RecipePrintView } from '../../../components/RecipePrintView';
 import { ShareRecipeDialog } from '../../../components/ShareRecipeDialog';
 import { PlanRecipeDialog } from '../../../components/PlanRecipeDialog';
 import { AppHeader } from '../../../components/AppHeader';
@@ -31,6 +34,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { downloadRecipeExport, slugify } from '../../../lib/recipeExport';
+import { downloadRecipePdf } from '../../../lib/recipePdf';
 import { useTranslation } from '../../../i18n/LanguageProvider';
 import { OfflineIndicator } from '../../../components/OfflineIndicator';
 import { useOnline } from '../../../lib/useOnline';
@@ -56,7 +60,7 @@ export default function RecipeDetailPage() {
   const params = useParams<{ id: string }>();
   const recipeId = Array.isArray(params?.id) ? params.id[0] : params?.id;
   const { status } = useSession();
-  const { t, tPlural } = useTranslation();
+  const { t, tPlural, locale } = useTranslation();
   const online = useOnline();
   const signInRequired = useSignInRequired();
   const userId = useLocalUserId();
@@ -71,6 +75,7 @@ export default function RecipeDetailPage() {
   const [moreAnchor, setMoreAnchor] = useState<HTMLElement | null>(null);
   const [planOpen, setPlanOpen] = useState(false);
   const [planNotice, setPlanNotice] = useState<string | null>(null);
+  const [pdfError, setPdfError] = useState(false);
 
   const callbackUrl = recipeId ? `/recipes/${encodeURIComponent(recipeId)}` : '/recipes';
 
@@ -232,7 +237,32 @@ export default function RecipeDetailPage() {
           </ListItemIcon>
           <ListItemText>{t('common.export')}</ListItemText>
         </MenuItem>
+        <MenuItem
+          onClick={() => {
+            setMoreAnchor(null);
+            if (!recipe) return;
+            downloadRecipePdf(recipe, t, locale).catch(() => setPdfError(true));
+          }}
+        >
+          <ListItemIcon>
+            <PictureAsPdfIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText>{t('detail.downloadPdf')}</ListItemText>
+        </MenuItem>
+        <MenuItem
+          onClick={() => {
+            setMoreAnchor(null);
+            window.print();
+          }}
+        >
+          <ListItemIcon>
+            <PrintIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText>{t('detail.print')}</ListItemText>
+        </MenuItem>
       </Menu>
+
+      {recipe ? <RecipePrintView recipe={recipe} /> : null}
 
       <Container maxWidth="md" sx={{ mt: { xs: 2, sm: 3 }, mb: 4 }}>
         {error && (
@@ -306,6 +336,17 @@ export default function RecipeDetailPage() {
           }
         >
           {planNotice}
+        </Alert>
+      </Snackbar>
+
+      <Snackbar
+        open={pdfError}
+        autoHideDuration={5000}
+        onClose={() => setPdfError(false)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      >
+        <Alert severity="error" onClose={() => setPdfError(false)}>
+          {t('detail.pdfError')}
         </Alert>
       </Snackbar>
 

@@ -684,6 +684,181 @@ describe('POST /api/recipes/from-url', () => {
   });
 });
 
+describe('POST /api/recipes/from-photo', () => {
+  const PHOTO = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+  const aiPancakes = {
+    isRecipe: true,
+    notRecipeReason: null,
+    title: 'Naleśniki',
+    description: null,
+    ingredients: ['500 ml mleka', '2 jajka'],
+    instructions: ['Wymieszaj składniki.', 'Smaż na patelni.'],
+    prepTimeMinutes: 10,
+    cookTimeMinutes: null,
+    totalTimeMinutes: null,
+    servings: 4,
+    tags: [],
+  };
+  const send = (user: string, body: Buffer | string = PHOTO, type = 'image/jpeg') =>
+    api.post('/api/recipes/from-photo').set(asUser(user)).set('Content-Type', type).send(body);
+
+  beforeEach(() => {
+    vi.stubEnv('OPENAI_API_KEY', 'sk-test');
+    aiProvider.extractRecipe.mockReset();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('sends the photo to the AI and returns a draft without saving anything', async () => {
+    aiProvider.extractRecipe.mockResolvedValueOnce({
+      recipe: aiPancakes,
+      model: 'test-model',
+      usage: { inputTokens: 1200, outputTokens: 150 },
+    });
+    const info = vi.spyOn(logger, 'info');
+
+    const res = await send('photo-1');
+
+    expect(res.status).toBe(200);
+    expect(res.body.meta).toEqual({ method: 'ai', aiUsed: true });
+    expect(res.body.data).toEqual({
+      title: 'Naleśniki',
+      ingredients: [
+        { name: 'mleka', amount: 500, unit: 'ml' },
+        { name: 'jajka', amount: 2, unit: '' },
+      ],
+      instructions: ['Wymieszaj składniki.', 'Smaż na patelni.'],
+      prepTime: 10,
+      servings: 4,
+    });
+    expect(aiProvider.extractRecipe).toHaveBeenCalledWith({
+      source: 'photo',
+      images: [{ mimeType: 'image/jpeg', data: PHOTO }],
+    });
+    expect(info).toHaveBeenCalledWith(
+      'recipe_photo_import.succeeded',
+      expect.objectContaining({
+        photo: { mimeType: 'image/jpeg', bytes: PHOTO.length },
+        ai: { model: 'test-model', usage: { inputTokens: 1200, outputTokens: 150 } },
+      })
+    );
+    expect(db().prepare('SELECT COUNT(*) AS n FROM recipes').get()).toEqual({ n: 0 });
+    expect(db().prepare('SELECT COUNT(*) AS n FROM recipe_images').get()).toEqual({ n: 0 });
+    info.mockRestore();
+  });
+
+  it('answers 422 no_recipe_found when the photo shows no recipe', async () => {
+    aiProvider.extractRecipe.mockResolvedValueOnce({
+      recipe: { ...aiPancakes, isRecipe: false, notRecipeReason: 'a photo of a cat', ingredients: [], instructions: [] },
+      model: 'test-model',
+    });
+    const warn = vi.spyOn(logger, 'warn');
+
+    const res = await send('photo-cat');
+
+    expect(res.status).toBe(422);
+    expect(res.body.code).toBe('no_recipe_found');
+    expect(warn).toHaveBeenCalledWith(
+      'recipe_photo_import.failed',
+      expect.objectContaining({
+        code: 'no_recipe_found',
+        details: { reason: 'ai_not_a_recipe', notRecipeReason: 'a photo of a cat' },
+      })
+    );
+    warn.mockRestore();
+  });
+
+  it('answers 422 when the AI reads neither ingredients nor steps', async () => {
+    aiProvider.extractRecipe.mockResolvedValueOnce({
+      recipe: { ...aiPancakes, ingredients: [], instructions: [] },
+      model: 'test-model',
+    });
+
+    const res = await send('photo-empty');
+
+    expect(res.status).toBe(422);
+    expect(res.body.code).toBe('no_recipe_found');
+  });
+
+  it('answers 503 ai_unavailable when the AI provider fails', async () => {
+    aiProvider.extractRecipe.mockRejectedValueOnce(new AiProviderError('timeout', 'too slow'));
+    const warn = vi.spyOn(logger, 'warn');
+
+    const res = await send('photo-down');
+
+    expect(res.status).toBe(503);
+    expect(res.body.code).toBe('ai_unavailable');
+    expect(warn).toHaveBeenCalledWith(
+      'recipe_photo_import.failed',
+      expect.objectContaining({ code: 'ai_unavailable', details: { ai: { code: 'timeout', message: 'too slow' } } })
+    );
+    warn.mockRestore();
+  });
+
+  it('answers 503 ai_unavailable when no AI is configured', async () => {
+    vi.stubEnv('OPENAI_API_KEY', '');
+
+    const res = await send('photo-no-ai');
+
+    expect(res.status).toBe(503);
+    expect(res.body.code).toBe('ai_unavailable');
+  });
+
+  it('reports unexpected errors and hides them behind a 500', async () => {
+    aiProvider.extractRecipe.mockRejectedValueOnce(new Error('bug'));
+    const error = vi.spyOn(logger, 'error').mockImplementationOnce(() => {});
+
+    const res = await send('photo-bug');
+
+    expect(res.status).toBe(500);
+    expect(res.body.code).toBe('unknown');
+    expect(error).toHaveBeenCalledWith('recipe_photo_import.failed', expect.objectContaining({ code: 'unknown' }));
+  });
+
+  it('refuses users who are not entitled to the feature, without calling the AI', async () => {
+    const restore = setAiEntitlementPolicy((_user, feature) => feature !== 'photo_import');
+
+    const res = await send('photo-free');
+    restore();
+
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('ai_not_entitled');
+    expect(aiProvider.extractRecipe).not.toHaveBeenCalled();
+  });
+
+  it('rejects unsupported types and empty bodies', async () => {
+    const svg = await send('photo-svg', '<svg/>', 'image/svg+xml');
+    expect(svg.status).toBe(415);
+    expect(svg.body.code).toBe('unsupported_type');
+
+    const empty = await send('photo-void', Buffer.alloc(0));
+    expect(empty.status).toBe(400);
+    expect(empty.body.code).toBe('empty');
+    expect(aiProvider.extractRecipe).not.toHaveBeenCalled();
+  });
+
+  it('rejects photos over 10 MB', async () => {
+    const res = await send('photo-huge', Buffer.alloc(10 * 1024 * 1024 + 1));
+    expect(res.status).toBe(413);
+    expect(aiProvider.extractRecipe).not.toHaveBeenCalled();
+  });
+
+  it('rate-limits each user to 5 photos a minute', async () => {
+    aiProvider.extractRecipe.mockResolvedValue({ recipe: aiPancakes, model: 'test-model' });
+
+    for (let i = 0; i < 5; i += 1) {
+      expect((await send('photo-busy')).status).toBe(200);
+    }
+    const limited = await send('photo-busy');
+    expect(limited.status).toBe(429);
+    expect(limited.body.code).toBe('rate_limited');
+    expect(aiProvider.extractRecipe).toHaveBeenCalledTimes(5);
+    expect((await send('photo-other')).status).toBe(200);
+  });
+});
+
 describe('recipe helpers', () => {
   it('createRecipeForUser saves valid input and rejects input without a title', () => {
     expect(createRecipeForUser(db(), USER_A, { title: ' ' })).toBeNull();

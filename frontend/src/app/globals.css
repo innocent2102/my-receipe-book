@@ -19,3 +19,65 @@ html.dark body {
 body {
   font-family: var(--font-body), Inter, 'Segoe UI', Roboto, sans-serif;
 }
+
+/* Printing a recipe: only the text-only copy from RecipePrintView is printed. */
+.recipe-print {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 20mm;
+  }
+
+  html body:has(> .recipe-print) {
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  body:has(> .recipe-print) > :not(.recipe-print) {
+    display: none !important;
+  }
+
+  .recipe-print {
+    display: block;
+    color: #000;
+    font-size: 11pt;
+    line-height: 1.4;
+  }
+
+  .recipe-print h1 {
+    font-size: 20pt;
+    margin: 0 0 2mm;
+  }
+
+  .recipe-print h2 {
+    font-size: 14pt;
+    margin: 6mm 0 2mm;
+    break-after: avoid;
+  }
+
+  .recipe-print ul,
+  .recipe-print ol {
+    margin: 0;
+    padding-left: 7mm;
+  }
+
+  .recipe-print li {
+    margin-bottom: 1.5mm;
+    break-inside: avoid;
+  }
+
+  .recipe-print-facts {
+    font-size: 10pt;
+    margin: 0;
+    white-space: pre-wrap;
+  }
+
+  .recipe-print-source {
+    font-size: 9pt;
+    margin-top: 6mm;
+    overflow-wrap: anywhere;
+  }
+}

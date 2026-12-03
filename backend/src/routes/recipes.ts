@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, raw } from 'express';
 import type { Database } from 'better-sqlite3';
 import { getDatabase, isDbAvailable } from '../database.js';
 import { requireRecipeUser } from '../recipeAuth.js';
@@ -7,29 +7,40 @@ import { rememberTags } from '../tagCatalog.js';
 import {
   createAiRecipeExtractor,
   importRecipe,
+  importRecipeFromPhoto,
   isImportError,
   type AiRecipeExtractor,
 } from '../recipeImport/index.js';
-import { createOpenAiProvider, recipeAiConfigFromEnv } from '../recipeAi/index.js';
+import {
+  createOpenAiProvider,
+  recipeAiConfigFromEnv,
+  type AiImage,
+  type RecipeAiProvider,
+} from '../recipeAi/index.js';
 import { canUseAiFeature } from '../aiFeatures.js';
 import { deleteUnusedImage, imageIdFromUrl } from './images.js';
 import { logger, reportError } from '../logging/index.js';
 
 const router = Router();
 
-let cachedAi: { key: string; extractor: AiRecipeExtractor | null } | undefined;
+let cachedAi:
+  | { key: string; provider: RecipeAiProvider | null; extractor: AiRecipeExtractor | null }
+  | undefined;
 
-/** The AI fallback for URL imports, or null when no OpenAI key is configured. */
-function recipeAiExtractor(): AiRecipeExtractor | null {
+/** The configured AI model, or null when no OpenAI key is configured. */
+function recipeAi() {
   const config = recipeAiConfigFromEnv();
   const key = config ? `${config.model}|${config.timeoutMs}|${config.apiKey}` : 'off';
   if (cachedAi?.key !== key) {
-    cachedAi = {
-      key,
-      extractor: config ? createAiRecipeExtractor(createOpenAiProvider(config)) : null,
-    };
+    const provider = config ? createOpenAiProvider(config) : null;
+    cachedAi = { key, provider, extractor: provider ? createAiRecipeExtractor(provider) : null };
   }
-  return cachedAi.extractor;
+  return cachedAi;
+}
+
+/** The AI fallback for URL imports, or null when no OpenAI key is configured. */
+function recipeAiExtractor(): AiRecipeExtractor | null {
+  return recipeAi().extractor;
 }
 
 function generateRecipeId(): string {
@@ -545,6 +556,9 @@ const MAX_IMPORT_RECIPES = 500;
 const urlImportHits = new Map<string, number[]>();
 const URL_IMPORT_WINDOW_MS = 60_000;
 const URL_IMPORT_LIMIT = 10;
+/** Every photo import is a paid model call with a large image, so it is throttled harder. */
+const photoImportHits = new Map<string, number[]>();
+const PHOTO_IMPORT_LIMIT = 5;
 
 function hostOfUrl(url: string): string | undefined {
   try {
@@ -554,18 +568,20 @@ function hostOfUrl(url: string): string | undefined {
   }
 }
 
-function urlImportAllowed(userId: string): boolean {
+function withinLimit(hits: Map<string, number[]>, userId: string, limit: number): boolean {
   const now = Date.now();
-  const recent = (urlImportHits.get(userId) ?? []).filter(
-    (at) => now - at < URL_IMPORT_WINDOW_MS
-  );
-  if (recent.length >= URL_IMPORT_LIMIT) {
-    urlImportHits.set(userId, recent);
+  const recent = (hits.get(userId) ?? []).filter((at) => now - at < URL_IMPORT_WINDOW_MS);
+  if (recent.length >= limit) {
+    hits.set(userId, recent);
     return false;
   }
   recent.push(now);
-  urlImportHits.set(userId, recent);
+  hits.set(userId, recent);
   return true;
+}
+
+function urlImportAllowed(userId: string): boolean {
+  return withinLimit(urlImportHits, userId, URL_IMPORT_LIMIT);
 }
 
 /**
@@ -611,6 +627,66 @@ router.post('/from-url', async (req, res) => {
       .json({ success: false, error: 'Failed to import the recipe', code: 'unknown' });
   }
 });
+
+const PHOTO_TYPES: AiImage['mimeType'][] = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+/** The app shrinks photos before sending them; this leaves room for an unshrunk phone photo. */
+export const MAX_RECIPE_PHOTO_BYTES = 10 * 1024 * 1024;
+
+/**
+ * AI feature `photo_import`: reads a photo of a printed recipe (e.g. a cookbook page) and
+ * returns a draft for the user to review. The body is the raw image, as for photo uploads.
+ * Nothing is saved, and the photo is not kept.
+ */
+router.post(
+  '/from-photo',
+  raw({ type: () => true, limit: MAX_RECIPE_PHOTO_BYTES }),
+  async (req, res) => {
+    const userId = requireRecipeUser(req, res);
+    if (!userId) return;
+
+    if (!canUseAiFeature(userId, 'photo_import')) {
+      return res.status(403).json({
+        success: false,
+        error: 'Reading recipe photos is not included in your plan',
+        code: 'ai_not_entitled',
+      });
+    }
+
+    const mimeType = (req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+    const type = PHOTO_TYPES.find((candidate) => candidate === mimeType);
+    if (!type) {
+      return res
+        .status(415)
+        .json({ success: false, error: 'Unsupported image type', code: 'unsupported_type' });
+    }
+    const data = Buffer.isBuffer(req.body) ? req.body : null;
+    if (!data || data.length === 0) {
+      return res.status(400).json({ success: false, error: 'Empty image', code: 'empty' });
+    }
+
+    if (!withinLimit(photoImportHits, userId, PHOTO_IMPORT_LIMIT)) {
+      logger.warn('recipe_photo_import.rate_limited', { bytes: data.length });
+      return res.status(429).json({
+        success: false,
+        error: 'Too many photos in a short time. Try again in a minute.',
+        code: 'rate_limited',
+      });
+    }
+
+    try {
+      const draft = await importRecipeFromPhoto({ mimeType: type, data }, recipeAi().provider);
+      return res.json({ success: true, data: draft, meta: { method: 'ai', aiUsed: true } });
+    } catch (e) {
+      if (isImportError(e)) {
+        return res.status(e.status).json({ success: false, error: e.message, code: e.code });
+      }
+      // Already logged and reported by importRecipeFromPhoto.
+      return res
+        .status(500)
+        .json({ success: false, error: 'Failed to read the photo', code: 'unknown' });
+    }
+  }
+);
 
 /** Bulk import. Accepts the export envelope `{ recipes: [...] }` or a bare array. */
 router.post('/import', (req, res) => {

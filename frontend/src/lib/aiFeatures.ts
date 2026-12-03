@@ -4,14 +4,17 @@ import { useEffect, useState } from 'react';
 import { isOnlineNow } from './useOnline';
 
 /** Mirrors `AI_FEATURES` in backend/src/aiFeatures.ts. */
-export type AiFeature = 'url_import_fallback' | 'url_import_retry';
+export type AiFeature = 'url_import_fallback' | 'url_import_retry' | 'photo_import';
 
 export type AiFeatureAccess = Record<AiFeature, boolean>;
 
 export const NO_AI_FEATURES: AiFeatureAccess = {
   url_import_fallback: false,
   url_import_retry: false,
+  photo_import: false,
 };
+
+const AI_FEATURE_IDS = Object.keys(NO_AI_FEATURES) as AiFeature[];
 
 /**
  * Which AI features the signed-in user can use. Until the answer arrives - and when it
@@ -27,10 +30,11 @@ export function useAiFeatures(enabled = true): AiFeatureAccess {
       .then((res) => (res.ok ? res.json() : null))
       .then((body) => {
         if (cancelled || !body?.data) return;
-        setAccess({
-          url_import_fallback: body.data.url_import_fallback === true,
-          url_import_retry: body.data.url_import_retry === true,
-        });
+        setAccess(
+          Object.fromEntries(
+            AI_FEATURE_IDS.map((feature) => [feature, body.data[feature] === true])
+          ) as AiFeatureAccess
+        );
       })
       .catch(() => {});
     return () => {

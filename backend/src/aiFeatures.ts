@@ -9,6 +9,8 @@ export const AI_FEATURES = {
   url_import_fallback: 'AI reads recipe pages without usable structured data during a link import',
   /** "Import again with AI" re-reads a page on the user's request. */
   url_import_retry: 'AI re-reads a page on request after a disappointing import',
+  /** A photo of a recipe (e.g. a cookbook page) is read by the AI and turned into a draft. */
+  photo_import: 'AI reads a photo of a printed recipe and turns it into a recipe draft',
 } as const;
 
 export type AiFeature = keyof typeof AI_FEATURES;
