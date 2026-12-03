@@ -26,7 +26,8 @@ implementation so the list is easy to keep up to date.
 ## Recipes
 
 - **Recipe cards** in a responsive 1/2/3-column grid: recipes with a photo get a hero image with
-  tag, time and servings chips laid over it; recipes without one get a compact thumbnail row.
+  tag, time and servings chips laid over it; recipes without one get a tinted placeholder cover
+  of the same size with the same chips, so every card lines up.
   Every card shows an ingredient summary and round action buttons
   (`frontend/src/components/RecipeCards.tsx`, `frontend/src/app/recipes/page.tsx`).
 - **"New recipe" floating button** and an overflow (⋮) menu for link import, file import and
@@ -87,9 +88,9 @@ implementation so the list is easy to keep up to date.
 - **Uploads are stored in the database** (table `recipe_images`, max 4 MB, JPG/PNG/WebP/GIF) and
   served from `/api/images/<id>`; the unguessable id is what protects the file, so shared
   recipes keep their photo without a sign-in (`backend/src/routes/images.ts`).
-- **Thumbnails with a tinted placeholder** in the planner, the import preview and recipe cards
-  without a photo (`frontend/src/components/RecipeThumbnail.tsx`); cards with a photo show it as
-  a hero image.
+- **Thumbnails with a tinted placeholder** in the planner and the import preview
+  (`frontend/src/components/RecipeThumbnail.tsx`); recipe cards show the photo as a hero image,
+  or a placeholder cover of the same 16:9 size (`frontend/src/components/RecipeCards.tsx`).
 - **Imported recipes pick up the site's photo** from JSON-LD, microdata or the page's
   `og:image`, so a link import arrives with a picture already attached.
 - **Replaced and deleted photos are cleaned up** once no recipe points at them any more.

@@ -1,13 +1,14 @@
 'use client';
 
 import { Box, ButtonBase, Card, Checkbox, Chip, Stack, Typography } from '@mui/material';
+import { alpha } from '@mui/material/styles';
 import ScheduleIcon from '@mui/icons-material/Schedule';
 import PeopleOutlineIcon from '@mui/icons-material/PeopleOutline';
 import KitchenOutlinedIcon from '@mui/icons-material/KitchenOutlined';
+import RestaurantIcon from '@mui/icons-material/Restaurant';
 import type { ReactNode } from 'react';
 import { useTranslation } from '../i18n/LanguageProvider';
 import { isDisplayableImageUrl } from '../lib/recipeImage';
-import { RecipeThumbnail } from './RecipeThumbnail';
 
 export type RecipeSummary = {
   id: string;
@@ -163,28 +164,46 @@ function RecipeCard({
           '&.Mui-focusVisible': { outline: 2, outlineColor: 'primary.main', outlineOffset: -2 },
         }}
       >
-        {hasImage ? (
-          <Box sx={{ position: 'relative', p: 1.5, pb: 0 }}>
-            <Box
-              component="img"
-              src={recipe.imageUrl}
-              alt={recipe.title}
-              loading="lazy"
-              sx={{
-                display: 'block',
-                width: '100%',
-                aspectRatio: '16 / 9',
-                objectFit: 'cover',
-                borderRadius: 2,
-              }}
-            />
+        <Box sx={{ p: 1.5, pb: 0 }}>
+          <Box
+            sx={{
+              position: 'relative',
+              aspectRatio: '16 / 9',
+              borderRadius: 2,
+              overflow: 'hidden',
+            }}
+          >
+            {hasImage ? (
+              <Box
+                component="img"
+                src={recipe.imageUrl}
+                alt={recipe.title}
+                loading="lazy"
+                sx={{ display: 'block', width: '100%', height: '100%', objectFit: 'cover' }}
+              />
+            ) : (
+              <Box
+                data-testid="recipe-cover-placeholder"
+                sx={{
+                  width: '100%',
+                  height: '100%',
+                  bgcolor: (theme) => alpha(theme.palette.primary.main, 0.1),
+                  color: 'primary.main',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <RestaurantIcon sx={{ fontSize: 48, opacity: 0.6 }} />
+              </Box>
+            )}
             <Box
               sx={{
                 position: 'absolute',
-                inset: (theme) => `${theme.spacing(1.5)} ${theme.spacing(1.5)} 0`,
-                borderRadius: 2,
-                background:
-                  'linear-gradient(180deg, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0) 35%, rgba(0,0,0,0) 55%, rgba(0,0,0,0.6) 100%)',
+                inset: 0,
+                background: hasImage
+                  ? 'linear-gradient(180deg, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0) 35%, rgba(0,0,0,0) 55%, rgba(0,0,0,0.6) 100%)'
+                  : undefined,
                 display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'space-between',
@@ -207,13 +226,10 @@ function RecipeCard({
               </Stack>
             </Box>
           </Box>
-        ) : null}
+        </Box>
 
-        <Box sx={{ p: 2, pb: 1.5, display: 'flex', gap: 2 }}>
-          {!hasImage ? (
-            <RecipeThumbnail imageUrl={recipe.imageUrl} alt={recipe.title} size={80} rounded={1.5} />
-          ) : null}
-          <Box sx={{ minWidth: 0, flex: 1 }}>
+        <Box sx={{ p: 2, pb: 1.5 }}>
+          <Box sx={{ minWidth: 0 }}>
             <Typography
               className="recipe-card-title"
               variant="h6"
@@ -222,14 +238,6 @@ function RecipeCard({
             >
               {recipe.title}
             </Typography>
-            {!hasImage && (tags.length > 0 || minutes != null || recipe.servings != null) ? (
-              <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 0.75 }}>
-                {metaBadges}
-                {tags.slice(0, 3).map((tag) => (
-                  <Chip key={tag} size="small" variant="outlined" label={tag} />
-                ))}
-              </Stack>
-            ) : null}
             {recipe.description ? (
               <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, ...clamp(2) }}>
                 {recipe.description}

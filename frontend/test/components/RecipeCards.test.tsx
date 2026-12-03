@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { RecipeCards, ingredientNames, type RecipeSummary } from '@/components/RecipeCards';
@@ -78,6 +78,20 @@ describe('RecipeCards', () => {
     await user.click(screen.getByRole('button', { name: 'Act r1' }));
     expect(onAction).toHaveBeenCalledWith('r1');
     expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives a recipe without a photo a placeholder cover with its tags and badges', () => {
+    renderWithProviders(<RecipeCards recipes={recipes} onOpen={vi.fn()} renderActions={() => null} />);
+
+    const [pancakes, salad] = screen.getAllByRole('article');
+    const placeholder = within(pancakes).getByTestId('recipe-cover-placeholder');
+    expect(within(pancakes).queryByRole('img', { name: 'Pancakes' })).toBeNull();
+    // The overlay with tags and badges sits on the placeholder exactly like on a photo.
+    const cover = placeholder.parentElement as HTMLElement;
+    expect(within(cover).getByText('breakfast')).toBeInTheDocument();
+    expect(within(cover).getByText(tr('recipes.chip.time', { minutes: 15 }))).toBeInTheDocument();
+    expect(within(salad).queryByTestId('recipe-cover-placeholder')).toBeNull();
+    expect(within(salad).getByRole('img', { name: 'Salad' }).parentElement?.className).toBe(cover.className);
   });
 });
 
