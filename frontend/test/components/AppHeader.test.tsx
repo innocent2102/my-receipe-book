@@ -33,10 +33,10 @@ describe('AppHeader', () => {
   });
 
   it('does not confuse routes sharing a prefix', () => {
-    navigation.pathname = '/plannedx';
+    navigation.pathname = '/plannerx';
     renderWithProviders(<AppHeader title="t" />);
     const desktop = within(navs()[0]);
-    expect(desktop.getByRole('button', { name: tr('nav.planned') })).not.toHaveAttribute('aria-current');
+    expect(desktop.getByRole('button', { name: tr('nav.planner') })).not.toHaveAttribute('aria-current');
   });
 
   it('navigates from the desktop tabs and the bottom bar', async () => {

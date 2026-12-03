@@ -22,6 +22,7 @@ import { useTranslation } from '../i18n/LanguageProvider';
 import { saveImportDraft, type ImportedRecipeDraft } from '../lib/importDraft';
 import type { TranslationKey } from '../i18n/translations';
 import { RecipeThumbnail } from './RecipeThumbnail';
+import { AiBadge } from './AiBadge';
 
 type Props = {
   open: boolean;
@@ -218,6 +219,7 @@ export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
                   onClick={() => void fetchDraft(url, { forceAi: true })}
                 >
                   {retryingWithAi ? t('urlImport.retryingWithAi') : t('urlImport.retryWithAi')}
+                  <AiBadge />
                 </Button>
               </Stack>
             ) : null}

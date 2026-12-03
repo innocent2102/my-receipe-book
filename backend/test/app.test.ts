@@ -32,9 +32,6 @@ const PROTECTED: [method: 'get' | 'post' | 'put' | 'patch' | 'delete', path: str
   ['patch', '/api/grocery/items/some-id'],
   ['delete', '/api/grocery/items/some-id'],
   ['delete', '/api/grocery/checked'],
-  ['get', '/api/planned'],
-  ['post', '/api/planned'],
-  ['delete', '/api/planned/some-id'],
   ['get', '/api/meal-plans'],
   ['post', '/api/meal-plans'],
   ['put', '/api/meal-plans/some-id'],
@@ -44,6 +41,7 @@ const PROTECTED: [method: 'get' | 'post' | 'put' | 'patch' | 'delete', path: str
   ['delete', '/api/share/recipe/some-id'],
   ['post', '/api/share/view/some-token/import'],
   ['post', '/api/images'],
+  ['get', '/api/ai-features'],
 ];
 
 describe('GET /api/health', () => {

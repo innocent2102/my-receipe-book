@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import RecipesPage from '@/app/recipes/page';
 import { downloadRecipeExport } from '@/lib/recipeExport';
-import { applyServerRecipes, getLocalRecipes, getOutbox, readLocal, writeLocal, type LocalRecipe } from '@/lib/localDb';
+import { applyServerRecipes, getLocalRecipes, getOutbox, type LocalRecipe } from '@/lib/localDb';
 import { isoDate } from '@/lib/week';
 import { fetchCalls, jsonResponse, renderWithProviders, stubFetch, tr } from '../utils/render';
 import { router, signedIn } from '../utils/nextMocks';
@@ -31,18 +31,15 @@ type Handler = (url: string, init: RequestInit) => Response | undefined;
 /** Puts the recipes in the signed-in user's on-device database, as if synced earlier. */
 const seedDevice = () => applyServerRecipes('u1', recipes as unknown as LocalRecipe[]);
 
-/** Default backend: the recipe list, an empty planned list, a grocery list and meal plans. */
+/** Default backend: the recipe list, a grocery list and meal plans. */
 function setup(handler: Handler = () => undefined, { authenticated = true } = {}) {
   if (authenticated) signedIn();
-  let plannedIds: string[] = ['r2'];
   const fetchMock = stubFetch((url, init) => {
     const custom = handler(url, init);
     if (custom) return custom;
     const method = init.method ?? 'GET';
-    if (url.startsWith('/api/planned')) {
-      if (method === 'POST') plannedIds = [...plannedIds, JSON.parse(String(init.body)).recipeId];
-      if (method === 'DELETE') plannedIds = plannedIds.filter((id) => !url.endsWith(id));
-      return jsonResponse({ success: true, data: plannedIds.map((id) => ({ id })) });
+    if (url === '/api/ai-features') {
+      return jsonResponse({ success: true, data: { url_import_fallback: true, url_import_retry: true } });
     }
     if (url.startsWith('/api/grocery')) return jsonResponse({ success: true, data: { id: 'l', items: [] } });
     if (url.startsWith('/api/meal-plans')) return jsonResponse({ success: true }, 201);
@@ -96,7 +93,7 @@ describe('RecipesPage', () => {
         url === '/api/recipes' && !init.method ? jsonResponse({ success: false }, 502) : undefined
       );
       expect(await loadedTitle()).toBeInTheDocument();
-      expect(screen.getByText(tr('offline.cachedRecipes'))).toBeInTheDocument();
+      expect(await screen.findByText(tr('offline.cachedRecipes'))).toBeInTheDocument();
     });
 
     it('redirects to login when the session expired', async () => {
@@ -108,12 +105,11 @@ describe('RecipesPage', () => {
       vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
       window.localStorage.setItem('recipe-book.lastUserId', 'u1');
       await seedDevice();
-      await writeLocal('u1', 'planned.ids', ['r1']);
       const { fetchMock } = setup(undefined, { authenticated: false });
 
       expect(await loadedTitle()).toBeInTheDocument();
       expect(fetchMock).not.toHaveBeenCalled();
-      expect(screen.getByRole('button', { name: tr('planned.removeAria', { title: 'Pancakes' }) })).toBeDisabled();
+      expect(screen.getByRole('button', { name: tr('planner.addAria', { title: 'Pancakes' }) })).toBeDisabled();
       // Edits and deletions are saved on the device and synced later.
       expect(screen.getByRole('button', { name: tr('recipes.deleteAria', { title: 'Pancakes' }) })).toBeEnabled();
       expect(screen.getByText(tr('recipes.newRecipe'))).toBeInTheDocument();
@@ -152,39 +148,6 @@ describe('RecipesPage', () => {
       await user.click(clearButtons[clearButtons.length - 1]);
       expect(screen.getByRole('searchbox')).toHaveValue('');
       expect(screen.getByRole('heading', { name: 'Pancakes' })).toBeInTheDocument();
-    });
-  });
-
-  describe('planned bookmarks', () => {
-    it('plans and unplans recipes', async () => {
-      const { fetchMock, user } = setup();
-      await user.click(await screen.findByRole('button', { name: tr('planned.addAria', { title: 'Pancakes' }) }));
-      expect(await screen.findByRole('button', { name: tr('planned.removeAria', { title: 'Pancakes' }) })).toBeInTheDocument();
-      expect(fetchCalls(fetchMock, 'POST', '/api/planned')[0].body).toEqual({ recipeId: 'r1' });
-
-      await user.click(screen.getByRole('button', { name: tr('planned.removeAria', { title: 'Tomato soup' }) }));
-      expect(await screen.findByRole('button', { name: tr('planned.addAria', { title: 'Tomato soup' }) })).toBeInTheDocument();
-      expect(fetchCalls(fetchMock, 'DELETE', '/api/planned')[0].url).toBe('/api/planned?id=r2');
-      await waitFor(async () => expect(await readLocal('u1', 'planned.ids')).toEqual(['r1']));
-    });
-
-    it('reports a failed update', async () => {
-      const { user } = setup((url, init) =>
-        url.startsWith('/api/planned') && init.method === 'POST' ? jsonResponse({}, 500) : undefined
-      );
-      await user.click(await screen.findByRole('button', { name: tr('planned.addAria', { title: 'Pancakes' }) }));
-      expect(await screen.findByText(tr('planned.updateFailed'))).toBeInTheDocument();
-    });
-
-    it('uses the cached planned ids when the planned list cannot load', async () => {
-      await writeLocal('u1', 'planned.ids', ['r3']);
-      setup((url) => {
-        if (url.startsWith('/api/planned')) throw new TypeError('offline');
-        return undefined;
-      });
-      expect(
-        await screen.findByRole('button', { name: tr('planned.removeAria', { title: 'Plain water' }) })
-      ).toBeInTheDocument();
     });
   });
 
@@ -437,6 +400,27 @@ describe('RecipesPage', () => {
       await user.click(moreMenu());
       await user.click(screen.getByRole('menuitem', { name: tr('urlImport.action') }));
       expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    });
+
+    it('marks the link import as an AI feature when the user can use the AI fallback', async () => {
+      const { user } = setup();
+      await loadedTitle();
+      await user.click(moreMenu());
+      const item = screen.getByRole('menuitem', { name: tr('urlImport.action') });
+      await waitFor(() => expect(within(item).getByText(tr('ai.badge'))).toBeInTheDocument());
+    });
+
+    it('shows no AI badge when the user has no AI features', async () => {
+      const { fetchMock, user } = setup((url) =>
+        url === '/api/ai-features'
+          ? jsonResponse({ success: true, data: { url_import_fallback: false, url_import_retry: false } })
+          : undefined
+      );
+      await loadedTitle();
+      await waitFor(() => expect(fetchCalls(fetchMock, 'GET', '/api/ai-features')).toHaveLength(1));
+      await user.click(moreMenu());
+      const item = screen.getByRole('menuitem', { name: tr('urlImport.action') });
+      expect(within(item).queryByText(tr('ai.badge'))).toBeNull();
     });
 
     it('opens the import dialog from the inspiration card', async () => {

@@ -68,7 +68,7 @@ const en: FeatureSection[] = [
     items: [
       'Give a recipe a photo by pasting a link or uploading one from your device.',
       'Paste a copied picture with Ctrl+V, or drop an image file onto the photo area.',
-      'Thumbnails appear in your recipe list, in planned recipes and on shared links.',
+      'Thumbnails appear in your recipe list, in the meal planner and on shared links.',
       'Recipes without a photo get a neutral placeholder, so the list stays tidy.',
       'Recipes imported from a website arrive with the original photo already attached.',
     ],
@@ -83,16 +83,6 @@ const en: FeatureSection[] = [
       'The same ingredient in the same unit is merged into one line with the amounts added up.',
       'Tick items off, mark or unmark everything at once, remove single items or clear everything you already bought.',
       'Items you still need stay at the top of the list, and what you already bought moves to a separate "Bought" section.',
-    ],
-  },
-  {
-    id: 'planned',
-    title: 'Planned recipes',
-    summary: 'Keep track of what you are cooking next.',
-    items: [
-      'Mark a recipe as planned from the list or from the recipe itself.',
-      'See everything you plan to cook on one page, newest first.',
-      'Unplan a recipe once it is cooked.',
     ],
   },
   {
@@ -134,6 +124,7 @@ const en: FeatureSection[] = [
       'Quantities and units are recognised in Polish and English, including fractions and ranges.',
       'Pages without proper recipe data, or with ingredients or steps missing, can be read by AI — you are clearly told when AI was used, so you can check the draft.',
       'Not happy with an imported recipe? Choose "Import again with AI" and AI reads the page once more — if that fails, your first result is kept.',
+      'Actions that use AI are marked with an "AI" badge, so you always know when AI is involved.',
       'Websites that block the importer are reported as such, instead of a vague error.',
       'The imported recipe opens as a draft in the recipe form, so you can correct anything before saving it.',
       'The original address is saved with the recipe and shown as a source link.',
@@ -146,7 +137,7 @@ const en: FeatureSection[] = [
     items: [
       'Install the app on your phone or desktop like a native app.',
       'Every page you have opened while online — and every recipe on your device — also opens offline, even after reloading or restarting the app.',
-      'Recipes, planned recipes and the meal plan open instantly from your device and then refresh from the server — and stay available without a connection.',
+      'Recipes and the meal plan open instantly from your device and then refresh from the server — and stay available without a connection.',
       'Add, edit and delete recipes offline: changes are saved on the device and synced automatically once you are back online. If the same recipe was changed elsewhere in the meantime, the most recent change wins.',
       'Each account has its own data on the device, so people sharing a phone never see each other’s recipes.',
       'Shopping list changes made offline are saved on the device and synced automatically once you are back online.',
@@ -163,7 +154,7 @@ const en: FeatureSection[] = [
       'The language is detected from your browser and your choice is remembered.',
       'Light and dark theme that follows your system setting and remembers what you pick — a warm, kitchen-inspired look in both.',
       'Change the theme and language on the Settings page, where you also see your account and can sign out.',
-      'Move between recipes, planned recipes, the planner, the shopping list and settings with the tabs at the top, or the bottom bar on your phone.',
+      'Move between recipes, the planner, the shopping list and settings with the tabs at the top, or the bottom bar on your phone.',
       'Responsive layout for phone, tablet and desktop.',
     ],
   },
@@ -173,7 +164,7 @@ const en: FeatureSection[] = [
     summary: 'Only you see your recipes.',
     items: [
       'Sign in with your Google account.',
-      'Recipes, planned recipes, the shopping list and ingredient suggestions are tied to your account.',
+      'Recipes, the meal plan, the shopping list and ingredient suggestions are tied to your account.',
       'Pages you are not signed in for redirect to the login screen and bring you back afterwards.',
     ],
   },
@@ -234,7 +225,7 @@ const pl: FeatureSection[] = [
     items: [
       'Dodaj zdjęcie przepisu, wklejając link albo wgrywając plik z urządzenia.',
       'Wklej skopiowany obrazek skrótem Ctrl+V albo przeciągnij plik na obszar zdjęcia.',
-      'Miniatury widać na liście przepisów, w zaplanowanych i w udostępnionych linkach.',
+      'Miniatury widać na liście przepisów, w planie posiłków i w udostępnionych linkach.',
       'Przepisy bez zdjęcia dostają neutralną ikonę, więc lista pozostaje czytelna.',
       'Przepisy zaimportowane ze strony mają od razu dołączone oryginalne zdjęcie.',
     ],
@@ -249,16 +240,6 @@ const pl: FeatureSection[] = [
       'Ten sam składnik w tej samej jednostce jest łączony w jedną pozycję z zsumowaną ilością.',
       'Odhaczaj pozycje, zaznaczaj lub odznaczaj wszystkie naraz, usuwaj pojedyncze wpisy albo wyczyść to, co już kupione.',
       'Rzeczy do kupienia zostają na górze listy, a to, co już kupione, trafia do osobnej sekcji „Kupione”.',
-    ],
-  },
-  {
-    id: 'planned',
-    title: 'Zaplanowane przepisy',
-    summary: 'Miej pod ręką to, co ugotujesz wkrótce.',
-    items: [
-      'Oznacz przepis jako zaplanowany z listy lub z samego przepisu.',
-      'Zobacz wszystkie plany na jednej stronie, od najnowszych.',
-      'Usuń przepis z planów, gdy już go ugotujesz.',
     ],
   },
   {
@@ -300,6 +281,7 @@ const pl: FeatureSection[] = [
       'Ilości i jednostki rozpoznawane są po polsku i angielsku, łącznie z ułamkami i zakresami.',
       'Strony bez poprawnych danych przepisu albo bez składników lub kroków może odczytać AI — zawsze zobaczysz informację, że użyto AI, aby sprawdzić wersję roboczą.',
       'Import nie wyszedł najlepiej? Wybierz „Importuj ponownie z AI”, a AI odczyta stronę jeszcze raz — jeśli się nie uda, zostaje pierwszy wynik.',
+      'Akcje korzystające z AI są oznaczone plakietką „AI”, więc zawsze wiesz, kiedy działa sztuczna inteligencja.',
       'Strony, które blokują importer, są wyraźnie zgłaszane zamiast ogólnego błędu.',
       'Zaimportowany przepis otwiera się jako wersja robocza w formularzu, więc możesz wszystko poprawić przed zapisaniem.',
       'Oryginalny adres zapisywany jest razem z przepisem i pokazywany jako link do źródła.',
@@ -312,7 +294,7 @@ const pl: FeatureSection[] = [
     items: [
       'Zainstaluj aplikację na telefonie lub komputerze jak zwykłą aplikację.',
       'Każda strona otwarta wcześniej z dostępem do sieci — i każdy przepis zapisany na urządzeniu — działa też offline, nawet po odświeżeniu lub ponownym uruchomieniu aplikacji.',
-      'Przepisy, zaplanowane przepisy i plan posiłków otwierają się od razu z urządzenia, a potem odświeżają z serwera — i pozostają dostępne bez połączenia.',
+      'Przepisy i plan posiłków otwierają się od razu z urządzenia, a potem odświeżają z serwera — i pozostają dostępne bez połączenia.',
       'Dodawaj, edytuj i usuwaj przepisy offline: zmiany zapisują się na urządzeniu i synchronizują automatycznie po powrocie sieci. Jeśli ten sam przepis zmieniono w międzyczasie gdzie indziej, wygrywa najnowsza zmiana.',
       'Każde konto ma na urządzeniu własne dane, więc osoby korzystające z jednego telefonu nie widzą swoich przepisów nawzajem.',
       'Zmiany na liście zakupów zrobione offline zapisują się na urządzeniu i synchronizują automatycznie po powrocie sieci.',
@@ -329,7 +311,7 @@ const pl: FeatureSection[] = [
       'Język jest wykrywany z przeglądarki, a Twój wybór zapamiętywany.',
       'Jasny i ciemny motyw zgodny z ustawieniem systemu, z zapamiętywaniem wyboru — w obu ciepły, kuchenny wygląd.',
       'Zmieniaj motyw i język na stronie Ustawień, gdzie widzisz też swoje konto i możesz się wylogować.',
-      'Przechodź między przepisami, zaplanowanymi, planem posiłków, listą zakupów i ustawieniami za pomocą zakładek u góry lub dolnego paska na telefonie.',
+      'Przechodź między przepisami, planem posiłków, listą zakupów i ustawieniami za pomocą zakładek u góry lub dolnego paska na telefonie.',
       'Układ dopasowany do telefonu, tabletu i komputera.',
     ],
   },
@@ -339,7 +321,7 @@ const pl: FeatureSection[] = [
     summary: 'Twoje przepisy widzisz tylko Ty.',
     items: [
       'Zaloguj się kontem Google.',
-      'Przepisy, plany, lista zakupów i podpowiedzi składników są przypisane do Twojego konta.',
+      'Przepisy, plan posiłków, lista zakupów i podpowiedzi składników są przypisane do Twojego konta.',
       'Strony wymagające logowania przekierowują na ekran logowania i wracają tam, gdzie byłeś.',
     ],
   },

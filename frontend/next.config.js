@@ -17,12 +17,12 @@ const runtimeCaching = [
     },
   },
   /**
-   * Recipes, the planned list and the meal plan live in the per-user on-device
+   * Recipes and the meal plan live in the per-user on-device
    * database (src/lib/localDb.ts). A second, URL-keyed copy in the service
    * worker would not be scoped to the user and could serve stale data.
    */
   {
-    urlPattern: /\/api\/(recipes|planned|meal-plans)(\/|\?|$)/i,
+    urlPattern: /\/api\/(recipes|meal-plans)(\/|\?|$)/i,
     handler: 'NetworkOnly',
   },
   /**

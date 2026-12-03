@@ -40,10 +40,10 @@ const ops = async (userId = 'u1') =>
 describe('localDb', () => {
   it('keeps each user in a separate database', async () => {
     await applyServerRecipes('u1', [server('r1', 'Mine')]);
-    await writeLocal('u1', 'planned.ids', ['r1']);
+    await writeLocal('u1', 'planner.week', ['r1']);
 
     expect(await getLocalRecipes('u2')).toEqual([]);
-    expect(await readLocal('u2', 'planned.ids')).toBeNull();
+    expect(await readLocal('u2', 'planner.week')).toBeNull();
     expect(await hasLocalRecipes('u2')).toBe(false);
     expect(await hasLocalRecipes('u1')).toBe(true);
   });

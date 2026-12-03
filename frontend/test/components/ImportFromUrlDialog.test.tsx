@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ImportFromUrlDialog } from '@/components/ImportFromUrlDialog';
@@ -80,6 +80,9 @@ describe('ImportFromUrlDialog', () => {
     const { user } = setup(fetchMock);
     await user.type(urlField(), 'https://example.com/soup{Enter}');
     await screen.findByText('Imported soup');
+    expect(
+      within(screen.getByRole('button', { name: tr('urlImport.retryWithAi') })).getByText(tr('ai.badge'))
+    ).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: tr('urlImport.retryWithAi') }));
 

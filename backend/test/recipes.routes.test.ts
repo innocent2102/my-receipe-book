@@ -18,6 +18,7 @@ vi.mock('../src/recipeAi/index.js', async (importOriginal) => ({
 }));
 
 import { logger } from '../src/logging/index.js';
+import { setAiEntitlementPolicy } from '../src/aiFeatures.js';
 import { AiProviderError } from '../src/recipeAi/errors.js';
 import {
   createRecipeForUser,
@@ -579,6 +580,62 @@ describe('POST /api/recipes/from-url', () => {
     expect(res.status).toBe(422);
     expect(res.body.code).toBe('no_recipe_found');
     expect(aiProvider.extractRecipe).not.toHaveBeenCalled();
+  });
+
+  describe('for a user without AI entitlements', () => {
+    let restorePolicy: () => void;
+    beforeEach(() => {
+      vi.stubEnv('OPENAI_API_KEY', 'sk-test');
+      restorePolicy = setAiEntitlementPolicy(() => false);
+    });
+    afterEach(() => restorePolicy());
+
+    it('skips the AI fallback and does not offer a retry', async () => {
+      fetchMock.mockResolvedValue(articlePage());
+
+      const res = await api
+        .post('/api/recipes/from-url')
+        .set(asUser('importer-free'))
+        .send({ url: 'https://example.com/soup' });
+
+      expect(res.status).toBe(422);
+      expect(res.body.code).toBe('no_recipe_found');
+      expect(aiProvider.extractRecipe).not.toHaveBeenCalled();
+    });
+
+    it('ignores an AI request and returns the regular import', async () => {
+      const page = `<script type="application/ld+json">${JSON.stringify({
+        '@type': 'Recipe',
+        name: 'Toast',
+        recipeIngredient: ['2 slices bread'],
+      })}</script>`;
+      fetchMock.mockResolvedValue(new Response(page, { headers: { 'content-type': 'text/html' } }));
+
+      const res = await api
+        .post('/api/recipes/from-url')
+        .set(asUser('importer-free-force'))
+        .send({ url: 'https://example.com/toast', forceAi: true });
+
+      expect(res.status).toBe(200);
+      expect(res.body.meta).toEqual({ method: 'json-ld', aiUsed: false, aiAvailable: false });
+      expect(aiProvider.extractRecipe).not.toHaveBeenCalled();
+    });
+  });
+
+  it('keeps the AI fallback but hides the retry when only the fallback is entitled', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'sk-test');
+    const restore = setAiEntitlementPolicy((_user, feature) => feature === 'url_import_fallback');
+    fetchMock.mockResolvedValue(articlePage());
+    aiProvider.extractRecipe.mockResolvedValueOnce({ recipe: aiSoup, model: 'test-model' });
+
+    const res = await api
+      .post('/api/recipes/from-url')
+      .set(asUser('importer-fallback-only'))
+      .send({ url: 'https://example.com/soup' });
+    restore();
+
+    expect(res.status).toBe(200);
+    expect(res.body.meta).toEqual({ method: 'ai', aiUsed: true, aiAvailable: false });
   });
 
   it('requires a url', async () => {

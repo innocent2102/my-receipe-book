@@ -189,17 +189,8 @@ export async function initDatabase() {
       db.exec(`ALTER TABLE grocery_items ADD COLUMN created_at TEXT`);
     }
 
-    // Recipes the user intends to cook soon ("planned"); one row per user+recipe.
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS planned_recipes (
-        id TEXT PRIMARY KEY,
-        user_id TEXT NOT NULL,
-        recipe_id TEXT NOT NULL,
-        created_at TEXT NOT NULL,
-        UNIQUE(user_id, recipe_id),
-        FOREIGN KEY (recipe_id) REFERENCES recipes(id) ON DELETE CASCADE
-      )
-    `);
+    // The "To cook" list was replaced by the meal planner; its table is removed.
+    db.exec(`DROP TABLE IF EXISTS planned_recipes`);
 
     // Share links: an unguessable token makes one recipe readable without a session.
     db.exec(`

@@ -14,7 +14,6 @@ import {
 } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import MenuBookOutlinedIcon from '@mui/icons-material/MenuBookOutlined';
-import BookmarksOutlinedIcon from '@mui/icons-material/BookmarksOutlined';
 import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
 import ShoppingBasketOutlinedIcon from '@mui/icons-material/ShoppingBasketOutlined';
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
@@ -28,7 +27,6 @@ const NAV_HEIGHT = 68;
 
 const navItems: { href: string; label: TranslationKey; icon: ReactNode }[] = [
   { href: '/recipes', label: 'nav.recipes', icon: <MenuBookOutlinedIcon /> },
-  { href: '/planned', label: 'nav.planned', icon: <BookmarksOutlinedIcon /> },
   { href: '/planner', label: 'nav.planner', icon: <CalendarMonthOutlinedIcon /> },
   { href: '/grocery', label: 'nav.grocery', icon: <ShoppingBasketOutlinedIcon /> },
   { href: '/settings', label: 'nav.settings', icon: <SettingsOutlinedIcon /> },

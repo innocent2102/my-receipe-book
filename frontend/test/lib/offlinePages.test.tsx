@@ -65,14 +65,14 @@ describe('OfflinePageCache', () => {
     expect(fetchMock).not.toHaveBeenCalled();
 
     vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(true);
-    navigation.pathname = '/planned';
+    navigation.pathname = '/planner';
     rerender(<OfflinePageCache />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     navigation.pathname = '/grocery';
     rerender(<OfflinePageCache />);
-    navigation.pathname = '/planned';
+    navigation.pathname = '/planner';
     rerender(<OfflinePageCache />);
-    await waitFor(() => expect(pagesFetched(fetchMock)).toEqual(['/planned', '/grocery', '/planned']));
+    await waitFor(() => expect(pagesFetched(fetchMock)).toEqual(['/planner', '/grocery', '/planner']));
   });
 
   it('stores the first page once the service worker takes over on a first visit', async () => {
