@@ -35,6 +35,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import ClearIcon from '@mui/icons-material/Clear';
 import ShoppingCartIcon from '@mui/icons-material/ShoppingCartOutlined';
 import AddLinkIcon from '@mui/icons-material/AddLink';
+import PhotoCameraIcon from '@mui/icons-material/PhotoCameraOutlined';
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonthOutlined';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
@@ -46,6 +47,7 @@ import {
 import { PlanRecipeDialog } from '../../components/PlanRecipeDialog';
 import { isoDate } from '../../lib/week';
 import { ImportFromUrlDialog } from '../../components/ImportFromUrlDialog';
+import { ImportFromPhotoDialog } from '../../components/ImportFromPhotoDialog';
 import { AiBadge } from '../../components/AiBadge';
 import { useAiFeatures } from '../../lib/aiFeatures';
 import { AppHeader, floatingBottom } from '../../components/AppHeader';
@@ -117,6 +119,7 @@ export default function RecipesPage() {
   const [groceryAdded, setGroceryAdded] = useState<number | null>(null);
   const [usingOfflineCopy, setUsingOfflineCopy] = useState(false);
   const [urlImportOpen, setUrlImportOpen] = useState(false);
+  const [photoImportOpen, setPhotoImportOpen] = useState(false);
   const [moreAnchor, setMoreAnchor] = useState<HTMLElement | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -413,6 +416,15 @@ export default function RecipesPage() {
                 <ListItemText>{t('urlImport.action')}</ListItemText>
                 {aiFeatures.url_import_fallback ? <AiBadge /> : null}
               </MenuItem>
+              {aiFeatures.photo_import ? (
+                <MenuItem onClick={() => setPhotoImportOpen(true)} disabled={!online}>
+                  <ListItemIcon>
+                    <PhotoCameraIcon fontSize="small" />
+                  </ListItemIcon>
+                  <ListItemText>{t('photoImport.action')}</ListItemText>
+                  <AiBadge />
+                </MenuItem>
+              ) : null}
               <MenuItem
                 onClick={() => fileInputRef.current?.click()}
                 disabled={importing || !online}
@@ -819,6 +831,8 @@ export default function RecipesPage() {
           setSharedUrl(undefined);
         }}
       />
+
+      <ImportFromPhotoDialog open={photoImportOpen} onClose={() => setPhotoImportOpen(false)} />
 
       <AddToGroceryDialog
         open={Boolean(groceryTarget)}

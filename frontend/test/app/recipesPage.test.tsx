@@ -39,7 +39,10 @@ function setup(handler: Handler = () => undefined, { authenticated = true } = {}
     if (custom) return custom;
     const method = init.method ?? 'GET';
     if (url === '/api/ai-features') {
-      return jsonResponse({ success: true, data: { url_import_fallback: true, url_import_retry: true } });
+      return jsonResponse({
+        success: true,
+        data: { url_import_fallback: true, url_import_retry: true, photo_import: true },
+      });
     }
     if (url.startsWith('/api/grocery')) return jsonResponse({ success: true, data: { id: 'l', items: [] } });
     if (url.startsWith('/api/meal-plans')) return jsonResponse({ success: true }, 201);
@@ -421,6 +424,17 @@ describe('RecipesPage', () => {
       await user.click(moreMenu());
       const item = screen.getByRole('menuitem', { name: tr('urlImport.action') });
       expect(within(item).queryByText(tr('ai.badge'))).toBeNull();
+      expect(screen.queryByRole('menuitem', { name: tr('photoImport.action') })).toBeNull();
+    });
+
+    it('offers the AI photo import and opens its dialog', async () => {
+      const { user } = setup();
+      await loadedTitle();
+      await user.click(moreMenu());
+      const item = await screen.findByRole('menuitem', { name: new RegExp(tr('photoImport.action')) });
+      expect(within(item).getByText(tr('ai.badge'))).toBeInTheDocument();
+      await user.click(item);
+      expect(await screen.findByRole('heading', { name: new RegExp(tr('photoImport.title')) })).toBeInTheDocument();
     });
 
     it('opens the import dialog from the inspiration card', async () => {
