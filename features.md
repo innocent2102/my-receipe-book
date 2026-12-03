@@ -246,7 +246,10 @@ implementation so the list is easy to keep up to date.
 ## Offline support (PWA)
 
 - **Installable PWA** with service worker and runtime caching (`frontend/next.config.js`,
-  `frontend/public/manifest.json`). next-pwa's auto-registration only reaches the Pages Router
+  `frontend/public/manifest.json`). The manifest lists 192px and 512px `any` icons plus a
+  512px `maskable` one, and `frontend/src/app/layout.tsx` adds an Apple touch icon; the icon
+  files live in `frontend/public/` (`frontend/test/app/manifest.test.ts` checks they exist).
+  next-pwa's auto-registration only reaches the Pages Router
   entry, so `registerServiceWorker()` in `frontend/src/lib/offlinePages.ts` registers
   `/sw.js` (production builds only), and `app-build-manifest.json` is excluded from the precache
   because Next.js never serves it (one failed precache request fails the whole install). Recipe, planned and meal-plan API calls are `NetworkOnly` in
