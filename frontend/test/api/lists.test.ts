@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import { getServerSession } from 'next-auth';
 import * as grocery from '@/app/api/grocery/route';
 import * as mealPlans from '@/app/api/meal-plans/route';
-import * as planned from '@/app/api/planned/route';
 import {
   BACKEND,
   backendReplies,
@@ -42,9 +41,6 @@ describe('unauthenticated access', () => {
     ['meal-plans POST', () => mealPlans.POST(jsonRequest('/api/meal-plans', 'POST', {}))],
     ['meal-plans PUT', () => mealPlans.PUT(jsonRequest('/api/meal-plans?id=1', 'PUT', {}))],
     ['meal-plans DELETE', () => mealPlans.DELETE(request('/api/meal-plans?id=1', { method: 'DELETE' }))],
-    ['planned GET', () => planned.GET()],
-    ['planned POST', () => planned.POST(jsonRequest('/api/planned', 'POST', {}))],
-    ['planned DELETE', () => planned.DELETE(request('/api/planned?id=1', { method: 'DELETE' }))],
   ])('%s returns 401', async (_name, call) => {
     sessionMock.mockResolvedValue(null);
     const res = await call();
@@ -141,27 +137,6 @@ describe('/api/meal-plans', () => {
       mealPlans.DELETE(request('/api/meal-plans', { method: 'DELETE' })),
     ]);
     expect(results.map((r) => r.status)).toEqual([400, 400, 400, 400]);
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-});
-
-describe('/api/planned', () => {
-  it('GET, POST and DELETE forward to the backend', async () => {
-    await planned.GET();
-    expect(lastForward(fetchMock)).toMatchObject({ url: `${BACKEND}/api/planned`, method: 'GET' });
-    await planned.POST(jsonRequest('/api/planned', 'POST', { recipeId: 'r1' }));
-    expect(lastForward(fetchMock)).toMatchObject({
-      url: `${BACKEND}/api/planned`,
-      method: 'POST',
-      body: { recipeId: 'r1' },
-    });
-    await planned.DELETE(request('/api/planned?id=r1', { method: 'DELETE' }));
-    expect(lastForward(fetchMock)).toMatchObject({ url: `${BACKEND}/api/planned/r1`, method: 'DELETE' });
-  });
-
-  it('validates the id and body', async () => {
-    expect((await planned.POST(request('/api/planned', { method: 'POST', body: '{' }))).status).toBe(400);
-    expect((await planned.DELETE(request('/api/planned', { method: 'DELETE' }))).status).toBe(400);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

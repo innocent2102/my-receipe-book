@@ -34,8 +34,6 @@ import UploadIcon from '@mui/icons-material/Upload';
 import SearchIcon from '@mui/icons-material/Search';
 import ClearIcon from '@mui/icons-material/Clear';
 import ShoppingCartIcon from '@mui/icons-material/ShoppingCartOutlined';
-import BookmarkIcon from '@mui/icons-material/Bookmark';
-import BookmarkAddOutlinedIcon from '@mui/icons-material/BookmarkAddOutlined';
 import AddLinkIcon from '@mui/icons-material/AddLink';
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonthOutlined';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
@@ -60,9 +58,7 @@ import {
   getLocalRecipes,
   hasLocalRecipes,
   isLocalRecipeId,
-  readLocal,
   syncedRecipeId,
-  writeLocal,
 } from '../../lib/localDb';
 import {
   RequestError,
@@ -79,8 +75,6 @@ import {
 import { RecipeCards, ingredientNames, type RecipeSummary } from '../../components/RecipeCards';
 import { readSharedLink } from '../../lib/shareTarget';
 
-const PLANNED_CACHE_KEY = 'planned.ids';
-/** How many titles the bulk delete confirmation lists before summarising the rest. */
 const BULK_DELETE_PREVIEW = 5;
 
 type RecipeListItem = RecipeSummary;
@@ -119,7 +113,6 @@ export default function RecipesPage() {
   const [plannerNotice, setPlannerNotice] = useState<string | null>(null);
   const [groceryAdded, setGroceryAdded] = useState<number | null>(null);
   const [usingOfflineCopy, setUsingOfflineCopy] = useState(false);
-  const [plannedIds, setPlannedIds] = useState<Set<string>>(new Set());
   const [urlImportOpen, setUrlImportOpen] = useState(false);
   const [moreAnchor, setMoreAnchor] = useState<HTMLElement | null>(null);
   const [selecting, setSelecting] = useState(false);
@@ -266,49 +259,6 @@ export default function RecipesPage() {
   const handleExportAll = () => {
     if (recipes.length === 0) return;
     downloadRecipeExport(recipes, `my-recipes-${exportDateStamp()}`);
-  };
-
-  /** Keeps the bookmark icons in sync with the planned list. */
-  const loadPlanned = useCallback(async () => {
-    if (!userId) return;
-    setPlannedIds(new Set((await readLocal<string[]>(userId, PLANNED_CACHE_KEY)) ?? []));
-    if (!online || !isOnlineNow()) return;
-    try {
-      const res = await fetch('/api/planned', { cache: 'no-store' });
-      const json = (await res.json().catch(() => ({}))) as {
-        success?: boolean;
-        data?: { id: string }[];
-      };
-      if (res.ok && json.success && Array.isArray(json.data)) {
-        const ids = json.data.map((recipe) => recipe.id);
-        setPlannedIds(new Set(ids));
-        await writeLocal(userId, PLANNED_CACHE_KEY, ids);
-      }
-    } catch {
-      // Keep showing the copy saved on this device.
-    }
-  }, [userId, online]);
-
-  useEffect(() => {
-    void loadPlanned();
-  }, [loadPlanned]);
-
-  const togglePlanned = async (recipeId: string) => {
-    const planned = plannedIds.has(recipeId);
-    setError(null);
-    try {
-      const res = planned
-        ? await fetch(`/api/planned?id=${encodeURIComponent(recipeId)}`, { method: 'DELETE' })
-        : await fetch('/api/planned', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ recipeId }),
-          });
-      if (!res.ok) throw new Error(t('planned.updateFailed'));
-      await loadPlanned();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : t('planned.updateFailed'));
-    }
   };
 
   const handleImportFile = async (file: File) => {
@@ -639,18 +589,6 @@ export default function RecipesPage() {
             selectedIds={selectedIds}
             renderActions={(recipe) => (
               <>
-                <IconButton
-                  aria-label={
-                    plannedIds.has(recipe.id)
-                      ? t('planned.removeAria', { title: recipe.title })
-                      : t('planned.addAria', { title: recipe.title })
-                  }
-                  onClick={() => togglePlanned(recipe.id)}
-                  disabled={deletingId !== null || !online || isLocalRecipeId(recipe.id)}
-                  color={plannedIds.has(recipe.id) ? 'primary' : 'default'}
-                >
-                  {plannedIds.has(recipe.id) ? <BookmarkIcon /> : <BookmarkAddOutlinedIcon />}
-                </IconButton>
                 <IconButton
                   aria-label={t('planner.addAria', { title: recipe.title })}
                   onClick={() => setPlannerTarget(recipe)}

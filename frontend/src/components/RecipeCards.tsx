@@ -50,7 +50,7 @@ type Props = {
   selectedIds?: ReadonlySet<string>;
 };
 
-/** Shared recipe card grid, used by both the recipe list and the planned list. */
+/** Shared recipe card grid, used by the recipe list. */
 export function RecipeCards({ recipes, onOpen, renderActions, onToggleSelect, selectedIds }: Props) {
   return (
     <Box

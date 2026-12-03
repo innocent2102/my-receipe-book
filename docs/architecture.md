@@ -20,7 +20,7 @@ flowchart LR
 
     subgraph Next["Next.js server (frontend/, port 3000)"]
         Auth["NextAuth<br/>/api/auth/[...nextauth]<br/>lib/auth.ts"]
-        Proxy["Route handlers /api/*<br/>recipes, grocery, planned,<br/>meal-plans, share, images, ..."]
+        Proxy["Route handlers /api/*<br/>recipes, grocery,<br/>meal-plans, share, images, ..."]
         Proxy -- "getServerSession()" --> Auth
     end
 
@@ -64,27 +64,27 @@ Key rules:
 - Every Express route calls `requireRecipeUser` (`backend/src/recipeAuth.ts`) and scopes its
   SQL to that user id.
 
-## 2. A typical request (e.g. "plan a recipe")
+## 2. A typical request (e.g. "add a recipe to the meal planner")
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor U as User
     participant P as React page
-    participant N as Next.js route handler /api/planned
+    participant N as Next.js route handler /api/meal-plans
     participant A as NextAuth session
-    participant E as Express /api/planned
+    participant E as Express /api/meal-plans
     participant G as requireRecipeUser
     participant D as SQLite
 
-    U->>P: clicks "Plan"
-    P->>N: POST /api/planned { recipeId } (cookie)
+    U->>P: picks a recipe for Monday
+    P->>N: POST /api/meal-plans { recipeId, date } (cookie)
     N->>A: getServerSession()
     alt no session
         N-->>P: 401 Unauthorized
     else signed in
         A-->>N: user.id
-        N->>E: POST /api/planned + X-User-Id, X-Recipes-Proxy-Secret
+        N->>E: POST /api/meal-plans + X-User-Id, X-Recipes-Proxy-Secret
         E->>G: check secret + user id
         G-->>E: userId (or 401)
         E->>D: INSERT ... user_id = ? (parameterized)
@@ -193,7 +193,6 @@ Tables are created in `backend/src/database.ts`; most carry a `user_id` column.
 erDiagram
     recipes ||--o{ ingredients : has
     recipes ||--o{ instructions : has
-    recipes ||--o{ planned_recipes : "planned as"
     recipes ||--o{ meal_plans : "scheduled in"
     recipes ||--o{ recipe_shares : "shared via"
     recipes }o--o| recipe_images : "photo"

@@ -13,7 +13,7 @@ implementation so the list is easy to keep up to date.
   `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` are set (`frontend/src/lib/auth.ts`).
 - **Helpful setup messages** on the login screen when OAuth is not configured yet
   (`frontend/src/app/login/page.tsx`, see `frontend/GOOGLE_OAUTH_SETUP.md`).
-- **Per-user data isolation** — recipes, planned recipes, shopping list and ingredient
+- **Per-user data isolation** — recipes, meal plans, shopping list and ingredient
   suggestions are all scoped to the signed-in user id (OAuth `sub`).
 - **Protected pages** — unauthenticated visitors are redirected to `/login` with a
   `callbackUrl`, and the root page routes straight to recipes or login
@@ -108,13 +108,6 @@ implementation so the list is easy to keep up to date.
 - **Tick items off**, mark/unmark everything at once, remove a single item, or clear all
   checked items.
 - **Sensible ordering** — unchecked items first, then alphabetically.
-
-## Planned recipes
-
-- **Mark a recipe as planned** from the list or detail view, and unplan it again
-  (`backend/src/routes/planned.ts`, `frontend/src/app/planned/page.tsx`).
-- **Planned page** showing everything you intend to cook soon, newest first, as the same recipe
-  cards as the recipe list, with its own empty state.
 
 ## Meal planner
 
@@ -252,7 +245,7 @@ implementation so the list is easy to keep up to date.
   next-pwa's auto-registration only reaches the Pages Router
   entry, so `registerServiceWorker()` in `frontend/src/lib/offlinePages.ts` registers
   `/sw.js` (production builds only), and `app-build-manifest.json` is excluded from the precache
-  because Next.js never serves it (one failed precache request fails the whole install). Recipe, planned and meal-plan API calls are `NetworkOnly` in
+  because Next.js never serves it (one failed precache request fails the whole install). Recipe and meal-plan API calls are `NetworkOnly` in
   the service worker: their offline copy lives in the per-user on-device database instead.
 - **Offline page reloads** — page HTML is cached `NetworkFirst` in its own `pages` cache (up to
   500 pages, 30 days). In-app navigation only fetches RSC payloads, so `OfflinePageCache`
@@ -268,7 +261,7 @@ implementation so the list is easy to keep up to date.
   browser is offline (the root page opens `/recipes` instead), and not while
   `SessionRevalidator` (`frontend/src/lib/sessionRevalidation.tsx`) re-checks a session that
   next-auth lost to a failed offline refetch once the connection returns.
-- **Local-first recipes** — the recipe list, recipe details, planned recipes and the meal
+- **Local-first recipes** — the recipe list, recipe details and the meal
   planner are read from an on-device IndexedDB database first (shown instantly) and then
   refreshed from the server (`frontend/src/lib/localDb.ts`, via `idb`). There is one database
   per user (`recipe-book.<userId>`), so accounts sharing a device never see each other's
@@ -282,7 +275,7 @@ implementation so the list is easy to keep up to date.
   new id). Conflicts are **last write wins**: a server copy whose `updatedAt` is newer than the
   offline change is kept and the offline change dropped. Changes the server rejects for good
   (4xx) are dropped; network, 401 and 5xx failures keep the queue for the next attempt.
-  Planned/planner changes, sharing, photo upload and imports still need a connection.
+  Meal-planner changes, sharing, photo upload and imports still need a connection.
 - **Offline shopping-list copy** kept in `localStorage` (`frontend/src/lib/offlineStore.ts`); the
   old recipe/planned/planner `localStorage` caches are removed on start-up.
 - **Offline shopping-list edits** — additions, toggles and removals are applied locally and
@@ -303,7 +296,7 @@ implementation so the list is easy to keep up to date.
   "Culinary Nocturne" dark palette and a "Daylight Gourmet" light palette with paprika, herb and
   amber accents, Plus Jakarta Sans headlines and Inter body text
   (`frontend/src/theme/tokens.ts`, `frontend/src/theme/theme.ts`, `frontend/src/app/layout.tsx`).
-- **App navigation** — a sticky, frosted header with tabs for Recipes, Planned, Planner,
+- **App navigation** — a sticky, frosted header with tabs for Recipes, Planner,
   Shopping list and Settings on desktop, and a bottom tab bar on phones
   (`frontend/src/components/AppHeader.tsx`).
 - **Settings page** at `/settings` — choose light, dark or system theme, switch the language,
@@ -341,9 +334,6 @@ All backend routes require the proxy headers and operate on the current user onl
 | PATCH | `/api/grocery/items/:id` | Check / uncheck an item |
 | DELETE | `/api/grocery/items/:id` | Remove an item |
 | DELETE | `/api/grocery/checked` | Clear all checked items |
-| GET | `/api/planned` | List planned recipes |
-| POST | `/api/planned` | Mark a recipe as planned |
-| DELETE | `/api/planned/:recipeId` | Remove a recipe from planned |
 | GET | `/api/meal-plans` | Meal plan entries in a `from`/`to` date range |
 | POST | `/api/meal-plans` | Put a recipe on a day |
 | PUT | `/api/meal-plans/:id` | Move an entry to another day or time |
@@ -362,8 +352,8 @@ The matching Next.js proxy routes live in `frontend/src/app/api/`.
 
 - **SQLite storage** with foreign keys enabled and tables created/migrated on startup:
   `recipes`, `ingredients`, `instructions`, `ingredient_catalog`, `tag_catalog`, `grocery_lists`,
-  `grocery_items`, `planned_recipes`, `recipe_shares`, `recipe_images`, `meal_plans`
-  (`backend/src/database.ts`).
+  `grocery_items`, `recipe_shares`, `recipe_images`, `meal_plans`
+  (`backend/src/database.ts`). The retired `planned_recipes` ("To cook") table is dropped on startup.
 - **Graceful degradation** — if `better-sqlite3` cannot be loaded, the server still starts and
   database-backed endpoints return `503` with a clear message instead of crashing.
 - **Legacy rows** without a `user_id` stay readable and deletable.
