@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ImportFromUrlDialog } from '@/components/ImportFromUrlDialog';
-import { takeImportDraft } from '@/lib/importDraft';
+import { takeImport, takeImportDraft } from '@/lib/importDraft';
 import { jsonResponse, renderWithProviders, tr } from '../utils/render';
 import { router } from '../utils/nextMocks';
 
@@ -137,6 +137,42 @@ describe('ImportFromUrlDialog', () => {
     await user.type(urlField(), 'https://example.com');
     await user.click(fetchButton());
     expect(await screen.findByText(tr('urlImport.error.fetch_failed'))).toBeInTheDocument();
+  });
+
+  it('remembers that the draft came from a link and whether AI read it', async () => {
+    const { user } = setup(
+      vi.fn().mockResolvedValue(jsonResponse({ success: true, data: draft, meta: { aiUsed: true } }))
+    );
+    await user.type(urlField(), 'https://example.com/soup{Enter}');
+    await screen.findByText('Imported soup');
+    await user.click(screen.getByRole('button', { name: tr('urlImport.continue') }));
+    expect(takeImport()).toEqual({ draft, info: { method: 'url', aiUsed: true } });
+  });
+
+  it('lets the user report a failed import with its address and error code', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) =>
+      String(input) === '/api/import-reports'
+        ? jsonResponse({ success: true }, 201)
+        : jsonResponse({ success: false, code: 'no_recipe_found' }, 422)
+    );
+    const { user } = setup(fetchMock);
+    await user.type(urlField(), ' https://example.com/soup {Enter}');
+    await screen.findByText(tr('urlImport.error.no_recipe_found'));
+
+    await user.click(screen.getByRole('button', { name: tr('importReport.button') }));
+    await user.click(screen.getByRole('button', { name: tr('importReport.send') }));
+
+    expect(await screen.findByText(tr('importReport.thanks'))).toBeInTheDocument();
+    const reportCall = fetchMock.mock.calls.find(([input]) => String(input) === '/api/import-reports') as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(JSON.parse(String(reportCall[1].body))).toEqual({
+      method: 'url',
+      sourceUrl: 'https://example.com/soup',
+      aiUsed: false,
+      errorCode: 'no_recipe_found',
+    });
   });
 
   it('fetches a shared link as soon as it opens, only once', async () => {

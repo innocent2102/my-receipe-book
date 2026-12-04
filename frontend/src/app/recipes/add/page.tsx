@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import {
+  Alert,
+  Button,
   Container,
   Paper,
   Typography,
@@ -14,7 +16,8 @@ import {
 import { AppHeader } from '../../../components/AppHeader';
 import CloseIcon from '@mui/icons-material/Close';
 import { RecipeForm, RecipeFormValues } from '../../../components/RecipeForm';
-import { takeImportDraft, type ImportedRecipeDraft } from '../../../lib/importDraft';
+import { takeImport, type ImportInfo, type ImportedRecipeDraft } from '../../../lib/importDraft';
+import { ImportReportDialog } from '../../../components/ImportReportDialog';
 import { useTranslation } from '../../../i18n/LanguageProvider';
 import { useLocalUserId, useSignInRequired } from '../../../lib/useLocalUser';
 import { RequestError, UnauthorizedError, saveRecipe } from '../../../lib/recipeSync';
@@ -26,7 +29,9 @@ export default function AddRecipePage() {
   const signInRequired = useSignInRequired();
   const userId = useLocalUserId();
   const [draft, setDraft] = useState<ImportedRecipeDraft | null>(null);
+  const [importInfo, setImportInfo] = useState<ImportInfo | null>(null);
   const [draftLoaded, setDraftLoaded] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const draftRead = useRef(false);
 
   // A recipe imported from a website lands here as a draft for review. Reading it
@@ -34,7 +39,9 @@ export default function AddRecipePage() {
   useEffect(() => {
     if (draftRead.current) return;
     draftRead.current = true;
-    setDraft(takeImportDraft());
+    const imported = takeImport();
+    setDraft(imported?.draft ?? null);
+    setImportInfo(imported?.info ?? null);
     setDraftLoaded(true);
   }, []);
 
@@ -98,6 +105,20 @@ export default function AddRecipePage() {
             </IconButton>
           </Box>
 
+          {draft ? (
+            <Alert
+              severity="info"
+              sx={{ mb: 3 }}
+              action={
+                <Button color="inherit" size="small" onClick={() => setReportOpen(true)}>
+                  {t('importReport.button')}
+                </Button>
+              }
+            >
+              {t('importReport.notice')}
+            </Alert>
+          ) : null}
+
           <RecipeForm
             initialValues={draft ?? undefined}
             submitLabel={t('add.save')}
@@ -107,6 +128,18 @@ export default function AddRecipePage() {
           />
         </Paper>
       </Container>
+      {draft ? (
+        <ImportReportDialog
+          open={reportOpen}
+          onClose={() => setReportOpen(false)}
+          details={{
+            method: importInfo?.method ?? (draft.sourceUrl ? 'url' : 'photo'),
+            sourceUrl: draft.sourceUrl,
+            aiUsed: importInfo?.aiUsed ?? false,
+            draft,
+          }}
+        />
+      ) : null}
     </>
   );
 }

@@ -171,6 +171,16 @@ const en: FeatureSection[] = [
       'Pages you are not signed in for redirect to the login screen and bring you back afterwards.',
     ],
   },
+  {
+    id: 'feedback',
+    title: 'Feedback',
+    summary: 'Tell us what you think.',
+    items: [
+      'Rate the app with 1 to 5 stars and write what could be better or what went wrong — from your account menu or the Settings page.',
+      'Found a bug? Describe what you did and what happened; the page you were on is sent along to help us find it.',
+      'Imported recipe came out wrong, or the import failed? Tap “Report an import problem” and optionally say what went wrong — the imported recipe and its address are sent automatically so we can fix the import.',
+    ],
+  },
 ];
 
 const pl: FeatureSection[] = [
@@ -329,6 +339,16 @@ const pl: FeatureSection[] = [
       'Zaloguj się kontem Google.',
       'Przepisy, plan posiłków, lista zakupów i podpowiedzi składników są przypisane do Twojego konta.',
       'Strony wymagające logowania przekierowują na ekran logowania i wracają tam, gdzie byłeś.',
+    ],
+  },
+  {
+    id: 'feedback',
+    title: 'Opinie',
+    summary: 'Powiedz nam, co myślisz.',
+    items: [
+      'Oceń aplikację od 1 do 5 gwiazdek i napisz, co można poprawić albo co poszło nie tak — z menu konta lub ze strony Ustawień.',
+      'Znalazłeś błąd? Opisz, co zrobiłeś i co się stało; strona, na której byłeś, zostanie dołączona, żeby łatwiej go znaleźć.',
+      'Zaimportowany przepis wyszedł źle albo import się nie udał? Kliknij „Zgłoś problem z importem” i opcjonalnie opisz, co poszło nie tak — zaimportowany przepis i jego adres zostaną wysłane automatycznie, żebyśmy mogli poprawić import.',
     ],
   },
 ];

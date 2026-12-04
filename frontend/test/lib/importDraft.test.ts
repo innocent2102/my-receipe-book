@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { saveImportDraft, takeImportDraft, type ImportedRecipeDraft } from '@/lib/importDraft';
+import { saveImportDraft, takeImport, takeImportDraft, type ImportedRecipeDraft } from '@/lib/importDraft';
 
 const draft = {
   title: 'Imported',
@@ -24,6 +24,22 @@ describe('import draft storage', () => {
     sessionStorage.setItem('recipe-book.importDraft', JSON.stringify({ description: 'x' }));
     expect(takeImportDraft()).toBeNull();
     expect(sessionStorage.getItem('recipe-book.importDraft')).toBeNull();
+  });
+
+  it('keeps how the draft was imported apart from the draft itself', () => {
+    saveImportDraft(draft, { method: 'photo', aiUsed: true });
+    expect(takeImport()).toEqual({ draft, info: { method: 'photo', aiUsed: true } });
+  });
+
+  it('ignores missing or unknown import info', () => {
+    saveImportDraft(draft);
+    expect(takeImport()).toEqual({ draft, info: null });
+
+    sessionStorage.setItem(
+      'recipe-book.importDraft',
+      JSON.stringify({ ...draft, importInfo: { method: 'fax', aiUsed: true } })
+    );
+    expect(takeImport()).toEqual({ draft, info: null });
   });
 
   it('swallows storage errors', () => {

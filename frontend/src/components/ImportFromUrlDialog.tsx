@@ -23,6 +23,7 @@ import { saveImportDraft, type ImportedRecipeDraft } from '../lib/importDraft';
 import type { TranslationKey } from '../i18n/translations';
 import { RecipeThumbnail } from './RecipeThumbnail';
 import { AiBadge } from './AiBadge';
+import { ImportReportDialog } from './ImportReportDialog';
 
 type Props = {
   open: boolean;
@@ -64,6 +65,19 @@ export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
   const [aiRequested, setAiRequested] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Error code of the last failed fetch, sent along when the user reports it. */
+  const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
+
+  const showError = (code: string) => {
+    setErrorCode(/^[a-z_]{1,64}$/.test(code) ? code : 'generic');
+    setError(t(errorKey(code)));
+  };
+
+  const clearError = () => {
+    setError(null);
+    setErrorCode(null);
+  };
 
   const reset = () => {
     setUrl('');
@@ -71,7 +85,7 @@ export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
     setAiUsed(false);
     setAiAvailable(false);
     setAiRequested(false);
-    setError(null);
+    clearError();
   };
 
   const close = () => {
@@ -90,7 +104,7 @@ export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
 
     setLoading(true);
     setRetryingWithAi(forceAi);
-    setError(null);
+    clearError();
     if (!forceAi) setDraft(null);
     try {
       const res = await fetch('/api/recipes/from-url', {
@@ -106,7 +120,7 @@ export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
       };
 
       if (!res.ok || !json.success || !json.data) {
-        setError(t(errorKey(json.code)));
+        showError(typeof json.code === 'string' ? json.code : 'generic');
         return;
       }
 
@@ -115,7 +129,7 @@ export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
       setAiAvailable(json.meta?.aiAvailable === true);
       setAiRequested(forceAi);
     } catch {
-      setError(t('urlImport.error.fetch_failed'));
+      showError('fetch_failed');
     } finally {
       setLoading(false);
       setRetryingWithAi(false);
@@ -140,7 +154,7 @@ export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
 
   const continueToForm = () => {
     if (!draft) return;
-    saveImportDraft(draft);
+    saveImportDraft(draft, { method: 'url', aiUsed });
     onClose();
     reset();
     router.push('/recipes/add');
@@ -161,8 +175,18 @@ export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
       </DialogTitle>
       <DialogContent dividers>
         {error ? (
-          <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
+          <Alert severity="error" sx={{ mb: 2 }} onClose={clearError}>
             {error}
+            <Box>
+              <Button
+                color="inherit"
+                size="small"
+                onClick={() => setReportOpen(true)}
+                sx={{ mt: 0.5, ml: -1, textDecoration: 'underline' }}
+              >
+                {t('importReport.button')}
+              </Button>
+            </Box>
           </Alert>
         ) : null}
 
@@ -240,6 +264,17 @@ export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
           </Button>
         )}
       </DialogActions>
+      <ImportReportDialog
+        open={reportOpen}
+        onClose={() => setReportOpen(false)}
+        details={{
+          method: 'url',
+          sourceUrl: url.trim() || undefined,
+          aiUsed,
+          errorCode: errorCode ?? undefined,
+          draft: draft ?? undefined,
+        }}
+      />
     </Dialog>
   );
 }

@@ -21,6 +21,8 @@ import { useTheme } from 'next-themes';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { AppHeader } from '../../components/AppHeader';
+import { FeedbackDialog } from '../../components/FeedbackDialog';
+import { useIsAdmin } from '../../lib/admin';
 import { useTranslation } from '../../i18n/LanguageProvider';
 import { locales, localeNames, type Locale } from '../../i18n/translations';
 
@@ -46,6 +48,8 @@ export default function SettingsPage() {
   const { t, locale, setLocale } = useTranslation();
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const isAdmin = useIsAdmin(Boolean(session?.user));
 
   useEffect(() => setMounted(true), []);
 
@@ -137,18 +141,43 @@ export default function SettingsPage() {
           </Section>
 
           <Section title={t('settings.about')}>
-            <Button
-              fullWidth
-              color="inherit"
-              endIcon={<ChevronRightIcon />}
-              onClick={() => router.push('/features')}
-              sx={{ justifyContent: 'space-between', fontWeight: 600 }}
-            >
-              {t('settings.featuresLink')}
-            </Button>
+            <Stack spacing={1}>
+              <Button
+                fullWidth
+                color="inherit"
+                endIcon={<ChevronRightIcon />}
+                onClick={() => router.push('/features')}
+                sx={{ justifyContent: 'space-between', fontWeight: 600 }}
+              >
+                {t('settings.featuresLink')}
+              </Button>
+              {session?.user ? (
+                <Button
+                  fullWidth
+                  color="inherit"
+                  endIcon={<ChevronRightIcon />}
+                  onClick={() => setFeedbackOpen(true)}
+                  sx={{ justifyContent: 'space-between', fontWeight: 600 }}
+                >
+                  {t('feedback.menu')}
+                </Button>
+              ) : null}
+              {isAdmin ? (
+                <Button
+                  fullWidth
+                  color="inherit"
+                  endIcon={<ChevronRightIcon />}
+                  onClick={() => router.push('/admin')}
+                  sx={{ justifyContent: 'space-between', fontWeight: 600 }}
+                >
+                  {t('admin.menu')}
+                </Button>
+              ) : null}
+            </Stack>
           </Section>
         </Stack>
       </Container>
+      <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
     </>
   );
 }

@@ -13,13 +13,18 @@ import {
 } from '@mui/material';
 import { useRouter } from 'next/navigation';
 import { useTranslation } from '../i18n/LanguageProvider';
+import { useIsAdmin } from '../lib/admin';
+import { FeedbackDialog } from './FeedbackDialog';
 
 export function UserMenu() {
   const { data: session } = useSession();
   const router = useRouter();
   const { t } = useTranslation();
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const open = Boolean(anchorEl);
+  // Asked only once the menu opens, so pages do not pay for it on every load.
+  const isAdmin = useIsAdmin(open);
 
   const handleClick = (event: React.MouseEvent<HTMLElement>) => {
     setAnchorEl(event.currentTarget);
@@ -118,8 +123,13 @@ export function UserMenu() {
         <Divider />
         <MenuItem onClick={() => router.push('/settings')}>{t('settings.title')}</MenuItem>
         <MenuItem onClick={() => router.push('/features')}>{t('features.menu')}</MenuItem>
+        <MenuItem onClick={() => setFeedbackOpen(true)}>{t('feedback.menu')}</MenuItem>
+        {isAdmin ? (
+          <MenuItem onClick={() => router.push('/admin')}>{t('admin.menu')}</MenuItem>
+        ) : null}
         <MenuItem onClick={handleSignOut}>{t('common.signOut')}</MenuItem>
       </Menu>
+      <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
     </>
   );
 }
