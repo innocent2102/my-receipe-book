@@ -240,6 +240,45 @@ export async function initDatabase() {
       CREATE INDEX IF NOT EXISTS idx_meal_plans_user_date ON meal_plans(user_id, date)
     `);
 
+    // App feedback: a star rating plus an optional comment, reviewed in the admin panel.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS feedback (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        user_email TEXT,
+        rating INTEGER NOT NULL,
+        comment TEXT,
+        page TEXT,
+        user_agent TEXT,
+        created_at TEXT NOT NULL
+      )
+    `);
+
+    db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_feedback_created_at ON feedback(created_at)
+    `);
+
+    // A user's report that a recipe import went wrong. `draft` is the imported recipe as
+    // JSON (NULL when the import failed), so an admin can see what the importer produced.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS import_reports (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        user_email TEXT,
+        method TEXT NOT NULL,
+        source_url TEXT,
+        ai_used INTEGER NOT NULL DEFAULT 0,
+        error_code TEXT,
+        comment TEXT,
+        draft TEXT,
+        created_at TEXT NOT NULL
+      )
+    `);
+
+    db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_import_reports_created_at ON import_reports(created_at)
+    `);
+
     seedTagsFromRecipes(db);
 
     logger.info('Database initialized successfully');

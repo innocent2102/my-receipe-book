@@ -55,6 +55,46 @@ describe('AddRecipePage', () => {
     expect(sessionStorage.getItem('recipe-book.importDraft')).toBeNull();
   });
 
+  it('reports a bad import with the recipe as it was imported, not as edited', async () => {
+    signedIn();
+    const imported = {
+      title: 'Imported soup',
+      ingredients: [{ name: 'leek', amount: 1, unit: '' }],
+      instructions: ['Boil'],
+      sourceUrl: 'https://example.com/soup',
+    };
+    saveImportDraft(imported, { method: 'url', aiUsed: true });
+    const fetchMock = stubFetch((url) =>
+      url === '/api/import-reports' ? jsonResponse({ success: true }, 201) : catalog()
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<AddRecipePage />);
+
+    const title = await screen.findByDisplayValue('Imported soup');
+    await user.clear(title);
+    await user.type(title, 'Fixed soup');
+    await user.click(screen.getByRole('button', { name: tr('importReport.button') }));
+    await user.type(screen.getByRole('textbox', { name: tr('importReport.commentLabel') }), 'No salt');
+    await user.click(screen.getByRole('button', { name: tr('importReport.send') }));
+
+    expect(await screen.findByText(tr('importReport.thanks'))).toBeInTheDocument();
+    expect(fetchCalls(fetchMock, 'POST', '/api/import-reports')[0].body).toEqual({
+      method: 'url',
+      sourceUrl: 'https://example.com/soup',
+      aiUsed: true,
+      draft: imported,
+      comment: 'No salt',
+    });
+  });
+
+  it('does not offer an import report for a recipe typed by hand', async () => {
+    signedIn();
+    stubFetch(catalog);
+    renderWithProviders(<AddRecipePage />);
+    await screen.findByRole('textbox', { name: /^Recipe Title/ });
+    expect(screen.queryByRole('button', { name: tr('importReport.button') })).toBeNull();
+  });
+
   it('surfaces the server error and sends expired sessions to login', async () => {
     signedIn();
     vi.spyOn(console, 'error').mockImplementation(() => undefined);

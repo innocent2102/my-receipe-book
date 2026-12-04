@@ -10,6 +10,9 @@ import mealPlansRouter from './routes/mealPlans.js';
 import shareRouter from './routes/share.js';
 import imagesRouter from './routes/images.js';
 import aiFeaturesRouter from './routes/aiFeatures.js';
+import feedbackRouter from './routes/feedback.js';
+import importReportsRouter from './routes/importReports.js';
+import adminRouter from './routes/admin.js';
 
 export function createApp() {
   const app = express();
@@ -36,6 +39,9 @@ export function createApp() {
   app.use('/api/share', shareRouter);
   app.use('/api/images', imagesRouter);
   app.use('/api/ai-features', aiFeaturesRouter);
+  app.use('/api/feedback', feedbackRouter);
+  app.use('/api/import-reports', importReportsRouter);
+  app.use('/api/admin', adminRouter);
 
   // Reports to Sentry through reportError, so Sentry's own handler is not needed.
   app.use(errorMiddleware);

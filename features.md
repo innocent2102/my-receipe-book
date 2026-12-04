@@ -21,7 +21,44 @@ implementation so the list is easy to keep up to date.
 - **Trusted proxy boundary** — the browser never calls the Express API directly. Next.js route
   handlers forward requests with the session user id and an optional shared secret
   (`RECIPES_PROXY_SECRET`) that the backend verifies (`backend/src/recipeAuth.ts`).
-- **User menu** with avatar, Settings, Features and sign-out (`frontend/src/components/UserMenu.tsx`).
+- **User menu** with avatar, Settings, Features, Send feedback, Admin panel (admins only) and
+  sign-out (`frontend/src/components/UserMenu.tsx`).
+
+## Feedback & admin panel
+
+- **Send feedback** — from the user menu or Settings → About the app, `FeedbackDialog`
+  (`frontend/src/components/FeedbackDialog.tsx`) asks for a required 1–5 star rating and an
+  optional comment (max 2,000 characters) about what could be better or what went wrong. The
+  current page and browser user agent are attached to help with bug reports. Sending needs a
+  connection. Stored in the `feedback` table with the sender's id and e-mail
+  (`backend/src/routes/feedback.ts`, logged as `feedback.received`).
+- **Report an import problem** — when the add page opens with an imported draft, an info
+  banner offers "Report an import problem"; a failed link import offers the same action on its
+  error message. `ImportReportDialog` (`frontend/src/components/ImportReportDialog.tsx`) takes
+  an optional comment and automatically attaches the import: method (link/photo), whether AI
+  read it, the source address, the error code of a failed import and the draft exactly as the
+  importer produced it (before the user's edits). `saveImportDraft(draft, info)` stores the
+  method and AI flag next to the draft so the add page knows them. Stored in the
+  `import_reports` table (`backend/src/routes/importReports.ts`, logged as
+  `recipe_import.reported`; draft up to 200,000 characters of JSON).
+- **Admins** — `ADMIN_EMAILS` in the **backend** environment (comma/semicolon/space separated,
+  case-insensitive) lists the admin e-mails (`backend/src/admin.ts`). The list never reaches
+  the browser: the proxy forwards the session e-mail as `X-User-Email` (only for the feedback,
+  import report and admin endpoints, `frontend/src/lib/emailProxy.ts`), and `requireAdmin` in
+  `backend/src/recipeAuth.ts` answers 403 for everyone else. The e-mail header has the same
+  trust as `X-User-Id`, so set `RECIPES_PROXY_SECRET` in production.
+- **Admin entry points** — `useIsAdmin` (`frontend/src/lib/admin.ts`) asks `GET /api/admin/me`
+  (the user menu only once it is opened) and remembers the answer for the tab session; admins
+  see "Admin panel" in the user menu and on Settings.
+- **Admin panel** (`/admin`, `frontend/src/app/admin/page.tsx`) — two tabs:
+  - **Feedback**: average rating, number of responses and star distribution, then every
+    user's feedback newest first (rating, e-mail, date, page, comment, user agent) with a
+    filter by rating. The newest 500 entries are listed; the summary covers all of them.
+  - **Import reports**: newest 500 reports with method, AI and error chips, e-mail, date,
+    source link and comment, plus an expandable view of the imported recipe (ingredients,
+    steps, tags) and its raw JSON, so the importer can be fixed.
+
+  Non-admins see a "no access" message.
 
 ## Recipes
 
@@ -394,6 +431,11 @@ All backend routes require the proxy headers and operate on the current user onl
 | POST | `/api/images` | Upload a recipe photo (raw image bytes) |
 | GET | `/api/images/:id` | Read an uploaded photo (no sign-in required) |
 | GET | `/api/ai-features` | Which AI features the user can use now (`{ url_import_fallback, url_import_retry, photo_import }`) |
+| POST | `/api/feedback` | Send feedback about the app `{ rating: 1-5, comment?, page?, userAgent? }` |
+| GET | `/api/admin/me` | Whether the current user is an admin (`{ isAdmin }`) |
+| GET | `/api/admin/feedback` | Every user's feedback, newest first, with a rating summary (admins only, 403 otherwise) |
+| POST | `/api/import-reports` | Report an import that went wrong `{ method: 'url'\|'photo', sourceUrl?, aiUsed?, errorCode?, draft?, comment? }` (draft or errorCode required) |
+| GET | `/api/admin/import-reports` | Reported imports, newest first, with the imported draft (admins only, 403 otherwise) |
 
 The matching Next.js proxy routes live in `frontend/src/app/api/`.
 

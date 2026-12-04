@@ -110,6 +110,19 @@ Sentry → Logs. Recipe URL imports log `recipe_import.succeeded`, `recipe_impor
 `recipe_import.ai_fallback` with the details needed to see why a page could not be imported —
 search for those messages to improve the import layer.
 
+### Admin panel
+
+Admins get an **Admin panel** (`/admin`) where they review the feedback users send. Admins are
+listed only in the backend environment (`backend/.env` locally, service variables on Railway),
+so the list is never exposed to the browser:
+
+| Variable | Purpose |
+| --- | --- |
+| `ADMIN_EMAILS` | Comma-separated Google account e-mails of the admins, e.g. `me@example.com,you@example.com`. Case-insensitive; no admins when empty. |
+
+Set `RECIPES_PROXY_SECRET` in production so only the Next.js server can tell the backend who the
+user is.
+
 ### AI fallback for recipe import (OpenAI)
 
 When a page has no usable schema.org recipe (no markup, broken JSON-LD, or no ingredients or

@@ -1,9 +1,13 @@
-import { describe, expect, it } from 'vitest';
-import { screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { UserMenu } from '@/components/UserMenu';
-import { renderWithProviders, tr } from '../utils/render';
+import { fetchCalls, jsonResponse, renderWithProviders, stubFetch, tr } from '../utils/render';
 import { router, signOut, signedIn } from '../utils/nextMocks';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe('UserMenu', () => {
   it('offers a login button when signed out', async () => {
@@ -41,6 +45,32 @@ describe('UserMenu', () => {
       const user = await openMenu();
       await user.click(screen.getByRole('menuitem', { name: tr('common.signOut') }));
       expect(signOut).toHaveBeenCalledWith({ callbackUrl: '/login' });
+    });
+
+    it('opens the feedback dialog', async () => {
+      const user = await openMenu();
+      await user.click(screen.getByRole('menuitem', { name: tr('feedback.menu') }));
+      expect(await screen.findByRole('dialog', { name: tr('feedback.title') })).toBeInTheDocument();
+    });
+
+    it('shows the admin panel entry only to admins, asking once per tab', async () => {
+      const fetchMock = stubFetch(() => jsonResponse({ success: true, data: { isAdmin: true } }));
+      const user = await openMenu();
+
+      await user.click(await screen.findByRole('menuitem', { name: tr('admin.menu') }));
+      expect(router.push).toHaveBeenCalledWith('/admin');
+
+      await user.click(screen.getByRole('button', { name: 'A' }));
+      expect(await screen.findByRole('menuitem', { name: tr('admin.menu') })).toBeInTheDocument();
+      expect(fetchCalls(fetchMock, 'GET', '/api/admin/me')).toHaveLength(1);
+    });
+
+    it('hides the admin panel entry from other users', async () => {
+      const fetchMock = stubFetch(() => jsonResponse({ success: true, data: { isAdmin: false } }));
+      await openMenu();
+
+      await waitFor(() => expect(fetchCalls(fetchMock, 'GET', '/api/admin/me')).toHaveLength(1));
+      expect(screen.queryByRole('menuitem', { name: tr('admin.menu') })).not.toBeInTheDocument();
     });
   });
 });

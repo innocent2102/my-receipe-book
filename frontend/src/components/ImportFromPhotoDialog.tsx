@@ -102,7 +102,7 @@ export function ImportFromPhotoDialog({ open, onClose }: Props) {
 
   const continueToForm = () => {
     if (!draft) return;
-    saveImportDraft(draft);
+    saveImportDraft(draft, { method: 'photo', aiUsed: true });
     reset();
     onClose();
     router.push('/recipes/add');

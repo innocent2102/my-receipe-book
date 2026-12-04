@@ -4,10 +4,15 @@ export function recipesBackendBaseUrl(): string {
   return (process.env.BACKEND_URL || 'http://localhost:3001').replace(/\/$/, '');
 }
 
-export function recipesProxyHeaders(sessionUserId: string): HeadersInit {
+/** `email` is forwarded only where the backend needs it: feedback and the admin check. */
+export function recipesProxyHeaders(sessionUserId: string, email?: string | null): HeadersInit {
   const headers: Record<string, string> = {
     'X-User-Id': sessionUserId,
   };
+  const trimmedEmail = email?.trim();
+  if (trimmedEmail) {
+    headers['X-User-Email'] = trimmedEmail;
+  }
   const secret = process.env.RECIPES_PROXY_SECRET?.trim();
   if (secret) {
     headers['X-Recipes-Proxy-Secret'] = secret;

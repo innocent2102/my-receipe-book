@@ -3,7 +3,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import SettingsPage from '@/app/settings/page';
 import { localeNames } from '@/i18n/translations';
-import { renderWithProviders, tr } from '../utils/render';
+import { jsonResponse, renderWithProviders, stubFetch, tr } from '../utils/render';
 import { router, signOut, signedIn } from '../utils/nextMocks';
 
 const themeState = vi.hoisted(() => ({
@@ -65,5 +65,25 @@ describe('SettingsPage', () => {
 
     await user.click(screen.getByRole('button', { name: tr('common.signOut') }));
     expect(signOut).toHaveBeenCalledWith({ callbackUrl: '/login' });
+  });
+
+  it('lets signed-in users send feedback and links admins to the admin panel', async () => {
+    signedIn({ id: 'admin-1', name: 'Grace Hopper', email: 'grace@example.com' });
+    stubFetch(() => jsonResponse({ success: true, data: { isAdmin: true } }));
+    const user = userEvent.setup();
+    renderWithProviders(<SettingsPage />);
+
+    await user.click(await screen.findByRole('button', { name: tr('admin.menu') }));
+    expect(router.push).toHaveBeenCalledWith('/admin');
+
+    await user.click(screen.getByRole('button', { name: tr('feedback.menu') }));
+    expect(await screen.findByRole('dialog', { name: tr('feedback.title') })).toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+
+  it('hides feedback and the admin panel when signed out', () => {
+    renderWithProviders(<SettingsPage />);
+    expect(screen.queryByRole('button', { name: tr('feedback.menu') })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: tr('admin.menu') })).not.toBeInTheDocument();
   });
 });

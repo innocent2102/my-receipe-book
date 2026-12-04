@@ -2,7 +2,7 @@ import { cleanup, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImportFromPhotoDialog } from '@/components/ImportFromPhotoDialog';
-import { takeImportDraft } from '@/lib/importDraft';
+import { takeImport } from '@/lib/importDraft';
 import { jsonResponse, renderWithProviders, tr } from '../utils/render';
 import { router } from '../utils/nextMocks';
 
@@ -59,7 +59,7 @@ describe('ImportFromPhotoDialog', () => {
     await user.click(screen.getByRole('button', { name: tr('urlImport.continue') }));
     expect(onClose).toHaveBeenCalled();
     expect(router.push).toHaveBeenCalledWith('/recipes/add');
-    expect(takeImportDraft()).toEqual(draft);
+    expect(takeImport()).toEqual({ draft, info: { method: 'photo', aiUsed: true } });
   });
 
   it('shows the message for the error code the backend returns', async () => {
