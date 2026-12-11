@@ -6,6 +6,7 @@ import { rememberIngredientNames } from '../ingredientCatalog.js';
 import { rememberTags } from '../tagCatalog.js';
 import {
   createAiRecipeExtractor,
+  findRecipeImages,
   importRecipe,
   importRecipeFromPhoto,
   isImportError,
@@ -559,6 +560,9 @@ const URL_IMPORT_LIMIT = 10;
 /** Every photo import is a paid model call with a large image, so it is throttled harder. */
 const photoImportHits = new Map<string, number[]>();
 const PHOTO_IMPORT_LIMIT = 5;
+/** A photo search is a paid web search plus several third-party page fetches. */
+const imageSearchHits = new Map<string, number[]>();
+const IMAGE_SEARCH_LIMIT = 5;
 
 function hostOfUrl(url: string): string | undefined {
   try {
@@ -687,6 +691,70 @@ router.post(
     }
   }
 );
+
+const MAX_SEARCH_TITLE = 200;
+const MAX_SEARCH_DESCRIPTION = 500;
+const MAX_SEARCH_INGREDIENTS = 15;
+const MAX_SEARCH_INGREDIENT_LENGTH = 80;
+
+const searchText = (value: unknown, max: number) =>
+  typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '';
+
+/**
+ * AI feature `image_search`: suggests existing photos for a recipe without a picture -
+ * the photo of its source page plus photos on pages the AI's web search finds for the
+ * dish. Nothing is saved or generated; the user picks one and saves it as a photo link.
+ * Users without the entitlement still get the source page's photo.
+ */
+router.post('/image-suggestions', async (req, res) => {
+  const userId = requireRecipeUser(req, res);
+  if (!userId) return;
+
+  const title = searchText(req.body?.title, MAX_SEARCH_TITLE);
+  if (!title) {
+    return res.status(400).json({ success: false, error: 'Missing title', code: 'missing_title' });
+  }
+  const description = searchText(req.body?.description, MAX_SEARCH_DESCRIPTION) || undefined;
+  const ingredients = (Array.isArray(req.body?.ingredients) ? (req.body.ingredients as unknown[]) : [])
+    .map((name) => searchText(name, MAX_SEARCH_INGREDIENT_LENGTH))
+    .filter(Boolean)
+    .slice(0, MAX_SEARCH_INGREDIENTS);
+  const sourceUrl = normalizeSourceUrl(req.body?.sourceUrl) ?? undefined;
+
+  const entitled = canUseAiFeature(userId, 'image_search');
+  if (!entitled && !sourceUrl) {
+    return res.status(403).json({
+      success: false,
+      error: 'Searching photos with AI is not included in your plan',
+      code: 'ai_not_entitled',
+    });
+  }
+
+  if (!withinLimit(imageSearchHits, userId, IMAGE_SEARCH_LIMIT)) {
+    logger.warn('recipe_image_search.rate_limited', { hasSourceUrl: Boolean(sourceUrl) });
+    return res.status(429).json({
+      success: false,
+      error: 'Too many photo searches in a short time. Try again in a minute.',
+      code: 'rate_limited',
+    });
+  }
+
+  try {
+    const { candidates, aiUsed } = await findRecipeImages(
+      { title, description, ingredients, sourceUrl },
+      entitled ? recipeAi().provider : null
+    );
+    return res.json({ success: true, data: { candidates }, meta: { aiUsed } });
+  } catch (e) {
+    if (isImportError(e)) {
+      return res.status(e.status).json({ success: false, error: e.message, code: e.code });
+    }
+    // Already logged and reported by findRecipeImages.
+    return res
+      .status(500)
+      .json({ success: false, error: 'Failed to search for photos', code: 'unknown' });
+  }
+});
 
 /** Bulk import. Accepts the export envelope `{ recipes: [...] }` or a bare array. */
 router.post('/import', (req, res) => {

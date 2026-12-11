@@ -19,6 +19,7 @@ import {
   refreshRecipe,
   refreshRecipes,
   saveRecipe,
+  setRecipeImage,
 } from '@/lib/recipeSync';
 import { fetchCalls, jsonResponse, stubFetch } from '../utils/render';
 
@@ -159,6 +160,59 @@ describe('recipeSync', () => {
     });
   });
 
+  describe('setRecipeImage', () => {
+    const full: LocalRecipe = {
+      id: 'r1',
+      title: 'Soup',
+      description: 'Warm',
+      ingredients: [{ id: 'i1', name: 'Water', amount: 1, unit: 'l' }],
+      instructions: ['Boil'],
+      prepTime: 5,
+      servings: 2,
+      tags: ['easy'],
+      sourceUrl: 'https://cook.example/soup',
+      updatedAt: '2000-01-01T00:00:00.000Z',
+    };
+
+    it('saves the photo while keeping every other field of the recipe', async () => {
+      const fetchMock = stubFetch(() => ok({ ...full, imageUrl: 'https://img.example/soup.jpg' }));
+
+      const result = await setRecipeImage('u1', full, 'https://img.example/soup.jpg');
+
+      expect(result).toMatchObject({ queued: false, recipe: { imageUrl: 'https://img.example/soup.jpg' } });
+      expect(fetchCalls(fetchMock, 'PUT', '/api/recipes')).toEqual([
+        {
+          url: '/api/recipes?id=r1',
+          body: {
+            title: 'Soup',
+            description: 'Warm',
+            ingredients: [{ name: 'Water', amount: 1, unit: 'l' }],
+            instructions: ['Boil'],
+            prepTime: 5,
+            servings: 2,
+            tags: ['easy'],
+            sourceUrl: 'https://cook.example/soup',
+            imageUrl: 'https://img.example/soup.jpg',
+          },
+        },
+      ]);
+    });
+
+    it('queues the photo on the device when offline', async () => {
+      await applyServerRecipes('u1', [full]);
+      setOnline(false);
+
+      const result = await setRecipeImage('u1', full, 'https://img.example/soup.jpg');
+
+      expect(result.queued).toBe(true);
+      expect(await ops()).toEqual([{ kind: 'update', recipeId: 'r1' }]);
+      expect(await getLocalRecipe('u1', 'r1')).toMatchObject({
+        imageUrl: 'https://img.example/soup.jpg',
+        instructions: ['Boil'],
+        pending: true,
+      });
+    });
+  });
   describe('saveRecipe', () => {
     it('saves straight to the server when online', async () => {
       const fetchMock = stubFetch(() => ok(server('r1', 'Tea'), 201));

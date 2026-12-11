@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { isOnlineNow } from './useOnline';
 
 /** Mirrors `AI_FEATURES` in backend/src/aiFeatures.ts. */
-export type AiFeature = 'url_import_fallback' | 'url_import_retry' | 'photo_import';
+export type AiFeature = 'url_import_fallback' | 'url_import_retry' | 'photo_import' | 'image_search';
 
 export type AiFeatureAccess = Record<AiFeature, boolean>;
 
@@ -12,6 +12,7 @@ export const NO_AI_FEATURES: AiFeatureAccess = {
   url_import_fallback: false,
   url_import_retry: false,
   photo_import: false,
+  image_search: false,
 };
 
 const AI_FEATURE_IDS = Object.keys(NO_AI_FEATURES) as AiFeature[];

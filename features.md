@@ -139,6 +139,29 @@ implementation so the list is easy to keep up to date.
   or a placeholder cover of the same 16:9 size (`frontend/src/components/RecipeCards.tsx`).
 - **Imported recipes pick up the site's photo** from JSON-LD, microdata or the page's
   `og:image`, so a link import arrives with a picture already attached.
+- **Quick "Add photo" for recipes without one** — a recipe card with the placeholder cover and
+  the recipe page (instead of the missing hero photo) show an "Add photo" button that opens
+  `AddRecipeImageDialog` (`frontend/src/components/AddRecipeImageDialog.tsx`). The user can
+  **find existing photos** (below), **paste a link** to any http(s) image (with a preview) or
+  **upload** one; nothing is generated. The choice is saved with `setRecipeImage`
+  (`frontend/src/lib/recipeSync.ts`), which re-sends the whole recipe with the new `imageUrl`,
+  so it also works offline (queued in the outbox). Search and upload need a connection; the
+  button is not shown in selection mode nor on public share pages.
+- **Find a photo (AI)** — "Find photos" in that dialog asks `POST /api/recipes/image-suggestions`
+  (proxy `frontend/src/app/api/recipes/image-suggestions/route.ts`, client
+  `findRecipeImages` in `frontend/src/lib/recipeImage.ts`, backend
+  `backend/src/recipeImport/imageSearch.ts`) for up to 6 photos of the dish that already exist
+  on the web: the photo of the recipe's source page first (no AI needed), then pages found by
+  the AI provider's web search (`findDishPages`, `image_search` feature). The model is never
+  asked for image URLs - only the pages returned by the search tool are used; each one is
+  fetched with the SSRF-safe page fetcher and its photo is taken from JSON-LD, microdata or
+  `og:image`, exactly as in the link import. The picked photo is stored as a link to the
+  original (it may disappear if the site removes it), and thumbnails that fail to load are
+  hidden. Errors: `missing_title` (400), `ai_not_entitled` (403, only when there is no source
+  page to check), `rate_limited` (429, 5 searches per minute per user), `no_image_found` (422)
+  and `ai_unavailable` (503). Logged as `recipe_image_search.succeeded` (provider, model, token
+  usage, duration, per-page outcome), `recipe_image_search.failed`,
+  `recipe_image_search.page_failed` and `recipe_image_search.rate_limited`.
 - **Replaced and deleted photos are cleaned up** once no recipe points at them any more.
 
 ## Shopping list
@@ -304,7 +327,8 @@ AI features are flagged so they can later be sold as a subscription/payment add-
 
 - **Registry** — `AI_FEATURES` in `backend/src/aiFeatures.ts` lists every feature that calls an
   AI model: `url_import_fallback` (AI reads pages without usable recipe data),
-  `url_import_retry` ("Import again with AI") and `photo_import` (recipe from a photo). New AI
+  `url_import_retry` ("Import again with AI"), `photo_import` (recipe from a photo) and
+  `image_search` (find an existing photo for a recipe without one). New AI
   code must add an entry there (and to `AI_FEATURE_IDS` in `frontend/src/lib/aiFeatures.ts`).
 - **Entitlement gate** — `canUseAiFeature(userId, feature)` is checked before the model is
   called; the policy currently allows every signed-in user and is the single place to plug in
@@ -318,7 +342,8 @@ AI features are flagged so they can later be sold as a subscription/payment add-
   reads it; everything counts as unavailable until it loads or when offline.
 - **AI badge** — `AiBadge` (`frontend/src/components/AiBadge.tsx`) marks AI actions: "Import
   again with AI" in the import dialog, "Import from a link" in the recipes menu (when the
-  AI fallback is available) and "Recipe from a photo" (menu item and dialog title).
+  AI fallback is available), "Recipe from a photo" (menu item and dialog title) and "Find
+  photos" in the add-photo dialog.
 
 ## Offline support (PWA)
 
@@ -408,6 +433,7 @@ All backend routes require the proxy headers and operate on the current user onl
 | POST | `/api/recipes/bulk-delete` | Delete several recipes `{ ids }` (max 500, transactional) |
 | POST | `/api/recipes/from-url` | Build a recipe draft from a website link (AI fallback when configured; body `{ url, forceAi? }` - `forceAi` re-reads the page with AI; response `meta: { method, aiUsed, aiAvailable }`) |
 | POST | `/api/recipes/from-photo` | AI reads a recipe from a photo (raw JPEG/PNG/WebP/GIF body, max 10 MB, 5 per minute) and returns a draft; nothing is saved |
+| POST | `/api/recipes/image-suggestions` | Existing photos of a dish from its source page and an AI web search (body `{ title, description?, ingredients?, sourceUrl? }`, 5 per minute); returns `candidates: [{ imageUrl, pageUrl, pageTitle?, origin }]` and `meta: { aiUsed }`; nothing is saved |
 | GET | `/api/ingredients` | Known ingredient names, optional `q` filter |
 | POST | `/api/ingredients` | Remember a new ingredient name |
 | DELETE | `/api/ingredients` | Forget an ingredient name |
@@ -430,7 +456,7 @@ All backend routes require the proxy headers and operate on the current user onl
 | POST | `/api/share/view/:token/import` | Save a shared recipe to your own book |
 | POST | `/api/images` | Upload a recipe photo (raw image bytes) |
 | GET | `/api/images/:id` | Read an uploaded photo (no sign-in required) |
-| GET | `/api/ai-features` | Which AI features the user can use now (`{ url_import_fallback, url_import_retry, photo_import }`) |
+| GET | `/api/ai-features` | Which AI features the user can use now (`{ url_import_fallback, url_import_retry, photo_import, image_search }`) |
 | POST | `/api/feedback` | Send feedback about the app `{ rating: 1-5, comment?, page?, userAgent? }` |
 | GET | `/api/admin/me` | Whether the current user is an admin (`{ isAdmin }`) |
 | GET | `/api/admin/feedback` | Every user's feedback, newest first, with a rating summary (admins only, 403 otherwise) |

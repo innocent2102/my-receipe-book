@@ -71,6 +71,7 @@ const en: FeatureSection[] = [
       'Thumbnails appear in your recipe list, in the meal planner and on shared links.',
       'Recipes without a photo get a neutral placeholder of the same size, so all cards line up.',
       'Recipes imported from a website arrive with the original photo already attached.',
+      'Recipe without a photo? Tap "Add photo" on its card or page: let AI find existing photos of the dish on the web, paste a link to any image, or upload your own. Nothing is generated — the photo you pick stays a link to the original.',
     ],
   },
   {
@@ -241,6 +242,7 @@ const pl: FeatureSection[] = [
       'Miniatury widać na liście przepisów, w planie posiłków i w udostępnionych linkach.',
       'Przepisy bez zdjęcia dostają neutralny obrazek zastępczy tej samej wielkości, więc wszystkie karty są równe.',
       'Przepisy zaimportowane ze strony mają od razu dołączone oryginalne zdjęcie.',
+      'Przepis bez zdjęcia? Kliknij „Dodaj zdjęcie” na jego karcie lub stronie: AI znajdzie w sieci istniejące zdjęcia potrawy, możesz też wkleić link do dowolnego obrazka albo wgrać własne. Nic nie jest generowane — wybrane zdjęcie pozostaje linkiem do oryginału.',
     ],
   },
   {

@@ -93,6 +93,36 @@ describe('RecipeCards', () => {
     expect(within(salad).queryByTestId('recipe-cover-placeholder')).toBeNull();
     expect(within(salad).getByRole('img', { name: 'Salad' }).parentElement?.className).toBe(cover.className);
   });
+
+  it('offers "Add photo" on cards without a photo, without opening the recipe', async () => {
+    const user = userEvent.setup();
+    const onOpen = vi.fn();
+    const onAddImage = vi.fn();
+    renderWithProviders(
+      <RecipeCards recipes={recipes} onOpen={onOpen} renderActions={() => null} onAddImage={onAddImage} />
+    );
+
+    const [pancakes, salad] = screen.getAllByRole('article');
+    expect(within(salad).queryByRole('button', { name: tr('imageSearch.addPhotoFor', { title: 'Salad' }) })).toBeNull();
+    await user.click(within(pancakes).getByRole('button', { name: tr('imageSearch.addPhotoFor', { title: 'Pancakes' }) }));
+
+    expect(onAddImage).toHaveBeenCalledWith(recipes[0]);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it('hides "Add photo" in selection mode', () => {
+    renderWithProviders(
+      <RecipeCards
+        recipes={recipes}
+        onOpen={vi.fn()}
+        renderActions={() => null}
+        onAddImage={vi.fn()}
+        onToggleSelect={vi.fn()}
+        selectedIds={new Set()}
+      />
+    );
+    expect(screen.queryByRole('button', { name: tr('imageSearch.addPhotoFor', { title: 'Pancakes' }) })).toBeNull();
+  });
 });
 
 describe('RecipeThumbnail', () => {

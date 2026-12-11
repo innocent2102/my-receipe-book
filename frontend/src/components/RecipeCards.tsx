@@ -1,11 +1,12 @@
 'use client';
 
-import { Box, ButtonBase, Card, Checkbox, Chip, Stack, Typography } from '@mui/material';
+import { Box, Button, ButtonBase, Card, Checkbox, Chip, Stack, Typography } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import ScheduleIcon from '@mui/icons-material/Schedule';
 import PeopleOutlineIcon from '@mui/icons-material/PeopleOutline';
 import KitchenOutlinedIcon from '@mui/icons-material/KitchenOutlined';
 import RestaurantIcon from '@mui/icons-material/Restaurant';
+import AddPhotoIcon from '@mui/icons-material/AddPhotoAlternateOutlined';
 import type { ReactNode } from 'react';
 import { useTranslation } from '../i18n/LanguageProvider';
 import { isDisplayableImageUrl } from '../lib/recipeImage';
@@ -21,6 +22,7 @@ export type RecipeSummary = {
   servings?: number;
   tags?: string[];
   imageUrl?: string;
+  sourceUrl?: string;
 };
 
 /** Comma-separated ingredient names for the compact card summary. */
@@ -42,6 +44,17 @@ const clamp = (lines: number) => ({
   overflow: 'hidden',
 });
 
+/** The "Add photo" call to action laid over a photo placeholder. */
+export const addPhotoButtonSx = {
+  borderRadius: 2,
+  px: 2,
+  py: 0.75,
+  fontWeight: 600,
+  textTransform: 'none',
+  boxShadow: 'none',
+  '&:hover': { boxShadow: 'none' },
+} as const;
+
 type Props = {
   recipes: RecipeSummary[];
   onOpen: (recipe: RecipeSummary) => void;
@@ -49,10 +62,12 @@ type Props = {
   /** When set, the grid is in selection mode: clicking a card toggles it instead of opening it. */
   onToggleSelect?: (recipe: RecipeSummary) => void;
   selectedIds?: ReadonlySet<string>;
+  /** When set, cards without a photo offer a quick "Add photo" button. */
+  onAddImage?: (recipe: RecipeSummary) => void;
 };
 
 /** Shared recipe card grid, used by the recipe list. */
-export function RecipeCards({ recipes, onOpen, renderActions, onToggleSelect, selectedIds }: Props) {
+export function RecipeCards({ recipes, onOpen, renderActions, onToggleSelect, selectedIds, onAddImage }: Props) {
   return (
     <Box
       sx={{
@@ -68,6 +83,7 @@ export function RecipeCards({ recipes, onOpen, renderActions, onToggleSelect, se
           recipe={recipe}
           onOpen={() => onOpen(recipe)}
           actions={onToggleSelect ? null : renderActions(recipe)}
+          onAddImage={onToggleSelect || !onAddImage ? undefined : () => onAddImage(recipe)}
           selection={
             onToggleSelect
               ? { selected: selectedIds?.has(recipe.id) ?? false, onToggle: () => onToggleSelect(recipe) }
@@ -84,10 +100,12 @@ function RecipeCard({
   onOpen,
   actions,
   selection,
+  onAddImage,
 }: {
   recipe: RecipeSummary;
   onOpen: () => void;
   actions: ReactNode;
+  onAddImage?: () => void;
   selection?: { selected: boolean; onToggle: () => void };
 }) {
   const { t } = useTranslation();
@@ -194,7 +212,7 @@ function RecipeCard({
                   justifyContent: 'center',
                 }}
               >
-                <RestaurantIcon sx={{ fontSize: 48, opacity: 0.6 }} />
+                {onAddImage ? null : <RestaurantIcon sx={{ fontSize: 48, opacity: 0.6 }} />}
               </Box>
             )}
             <Box
@@ -268,6 +286,33 @@ function RecipeCard({
           </Box>
         ) : null}
       </ButtonBase>
+
+      {onAddImage && !hasImage ? (
+        // A sibling of the card button (buttons cannot be nested), laid over the placeholder.
+        <Box
+          sx={{
+            position: 'absolute',
+            top: 12,
+            left: 12,
+            right: 12,
+            aspectRatio: '16 / 9',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            pointerEvents: 'none',
+          }}
+        >
+          <Button
+            variant="contained"
+            startIcon={<AddPhotoIcon />}
+            onClick={onAddImage}
+            aria-label={t('imageSearch.addPhotoFor', { title: recipe.title })}
+            sx={{ ...addPhotoButtonSx, pointerEvents: 'auto' }}
+          >
+            {t('imageSearch.addPhoto')}
+          </Button>
+        </Box>
+      ) : null}
 
       {actions == null ? null : (
         <Stack

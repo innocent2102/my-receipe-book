@@ -1,6 +1,7 @@
 'use client';
 
-import { Box, ButtonBase, Chip, IconButton, Link, Paper, Stack, Typography, alpha } from '@mui/material';
+import { Box, Button, ButtonBase, Chip, IconButton, Link, Paper, Stack, Typography, alpha } from '@mui/material';
+import AddPhotoIcon from '@mui/icons-material/AddPhotoAlternateOutlined';
 import AddIcon from '@mui/icons-material/Add';
 import RemoveIcon from '@mui/icons-material/Remove';
 import CheckIcon from '@mui/icons-material/Check';
@@ -13,6 +14,7 @@ import RestaurantIcon from '@mui/icons-material/RestaurantOutlined';
 import { useEffect, useState, type ReactNode } from 'react';
 import { youTubeEmbedUrl } from '../lib/youtube';
 import { isDisplayableImageUrl } from '../lib/recipeImage';
+import { addPhotoButtonSx } from './RecipeCards';
 import { useTranslation } from '../i18n/LanguageProvider';
 
 export type RecipeViewIngredient = {
@@ -41,9 +43,18 @@ const sectionTitleSx = { fontWeight: 700, mb: 0.5 } as const;
 
 /**
  * Recipe body shared by the detail page and public share links. Ticking off
- * ingredients and steps is a cooking aid only, kept in local state.
+ * ingredients and steps is a cooking aid only, kept in local state. `onAddImage` (owner
+ * only) turns the missing photo into a quick "Add photo" prompt.
  */
-export function RecipeView({ recipe, actions }: { recipe: RecipeViewData; actions?: ReactNode }) {
+export function RecipeView({
+  recipe,
+  actions,
+  onAddImage,
+}: {
+  recipe: RecipeViewData;
+  actions?: ReactNode;
+  onAddImage?: () => void;
+}) {
   const { locale, t, tPlural } = useTranslation();
   const [readyIngredients, setReadyIngredients] = useState<Set<number>>(new Set());
   const [doneSteps, setDoneSteps] = useState<Set<number>>(new Set());
@@ -127,6 +138,25 @@ export function RecipeView({ recipe, actions }: { recipe: RecipeViewData; action
               background: 'linear-gradient(to top, rgba(0,0,0,0.55), transparent 50%)',
             }}
           />
+        </Box>
+      ) : onAddImage ? (
+        <Box
+          data-testid="recipe-image-placeholder"
+          sx={{
+            borderRadius: 4,
+            py: 4,
+            px: 2,
+            bgcolor: (theme) => alpha(theme.palette.primary.main, 0.08),
+            color: 'primary.main',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 1.5,
+          }}
+        >
+          <Button variant="contained" startIcon={<AddPhotoIcon />} onClick={onAddImage} sx={addPhotoButtonSx}>
+            {t('imageSearch.addPhoto')}
+          </Button>
         </Box>
       ) : null}
 

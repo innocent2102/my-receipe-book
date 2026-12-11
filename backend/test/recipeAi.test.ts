@@ -196,4 +196,85 @@ describe('createOpenAiProvider', () => {
     const { client } = fakeClient(bug);
     await expect(createOpenAiProvider({ ...options, client }).extractRecipe(webPage)).rejects.toBe(bug);
   });
+
+  describe('findDishPages', () => {
+    const searchResponse = {
+      status: 'completed',
+      model: 'gpt-test-2025',
+      usage: { input_tokens: 500, output_tokens: 60 },
+      output: [
+        {
+          type: 'web_search_call',
+          action: {
+            type: 'search',
+            sources: [
+              { type: 'url', url: 'https://b.example/soup' },
+              { type: 'url', url: 'https://a.example/soup?utm_source=openai' },
+              { type: 'url', url: 'ftp://c.example/soup' },
+            ],
+          },
+        },
+        {
+          type: 'message',
+          content: [
+            {
+              type: 'output_text',
+              text: 'See https://invented.example/photo.jpg and A.',
+              annotations: [
+                { type: 'url_citation', url: 'https://a.example/soup?utm_source=openai&id=1', title: 'Soup A' },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    it('searches the web and returns cited pages first, then the other search sources', async () => {
+      const { create, client } = fakeClient(searchResponse);
+
+      const result = await createOpenAiProvider({ ...options, client }).findDishPages({
+        title: 'Tomato soup',
+        ingredients: ['tomatoes'],
+      });
+
+      expect(result).toEqual({
+        pages: [
+          { url: 'https://a.example/soup?id=1', title: 'Soup A' },
+          { url: 'https://b.example/soup' },
+          { url: 'https://a.example/soup' },
+        ],
+        model: 'gpt-test-2025',
+        usage: { inputTokens: 500, outputTokens: 60 },
+      });
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          model: 'gpt-test',
+          tools: [{ type: 'web_search', search_context_size: 'low' }],
+          include: ['web_search_call.action.sources'],
+          store: false,
+          input: [
+            {
+              role: 'user',
+              content: [{ type: 'input_text', text: expect.stringContaining('Name: Tomato soup') }],
+            },
+          ],
+        })
+      );
+    });
+
+    it('maps refusals and SDK failures like recipe extraction', async () => {
+      const refusal = fakeClient({
+        ...searchResponse,
+        output: [{ type: 'message', content: [{ type: 'refusal', refusal: 'No.' }] }],
+      });
+      expect(
+        await providerError(createOpenAiProvider({ ...options, client: refusal.client }).findDishPages({ title: 'x' }))
+      ).toMatchObject({ code: 'refused' });
+
+      const limited = fakeClient(APIError.generate(429, { message: 'slow down' }, undefined, new Headers()));
+      expect(
+        await providerError(createOpenAiProvider({ ...options, client: limited.client }).findDishPages({ title: 'x' }))
+      ).toMatchObject({ code: 'rate_limited' });
+    });
+  });
 });
