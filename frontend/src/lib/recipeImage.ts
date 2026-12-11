@@ -77,3 +77,62 @@ export async function uploadRecipeImage(file: File): Promise<ImageUploadResult> 
     return { errorCode: 'generic' };
   }
 }
+
+/** An existing photo suggested for a recipe without one; mirrors the backend's `ImageCandidate`. */
+export type ImageSuggestion = {
+  imageUrl: string;
+  pageUrl: string;
+  pageTitle?: string;
+  /** `source`: the page the recipe came from; `web`: found by the AI's web search. */
+  origin: 'source' | 'web';
+};
+
+export type ImageSearchRecipe = {
+  title: string;
+  description?: string;
+  ingredients?: { name?: string }[];
+  sourceUrl?: string;
+};
+
+export type ImageSearchResult =
+  | { suggestions: ImageSuggestion[]; aiUsed: boolean }
+  | { errorCode: string };
+
+/**
+ * Asks for existing photos of the dish: the recipe's source page photo and, when the AI
+ * feature is available, photos from pages its web search finds. Nothing is saved.
+ */
+export async function findRecipeImages(recipe: ImageSearchRecipe): Promise<ImageSearchResult> {
+  const ingredients = (recipe.ingredients ?? [])
+    .map((ingredient) => ingredient.name?.trim())
+    .filter((name): name is string => Boolean(name));
+
+  try {
+    const res = await fetch('/api/recipes/image-suggestions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: recipe.title,
+        description: recipe.description || undefined,
+        ingredients,
+        sourceUrl: recipe.sourceUrl || undefined,
+      }),
+    });
+    const json = (await res.json().catch(() => ({}))) as {
+      success?: boolean;
+      code?: string;
+      data?: { candidates?: ImageSuggestion[] };
+      meta?: { aiUsed?: boolean };
+    };
+
+    if (!res.ok || !json.success || !Array.isArray(json.data?.candidates)) {
+      return { errorCode: json.code ?? 'generic' };
+    }
+    return {
+      suggestions: json.data.candidates.filter((candidate) => isDisplayableImageUrl(candidate.imageUrl)),
+      aiUsed: json.meta?.aiUsed === true,
+    };
+  } catch {
+    return { errorCode: 'network' };
+  }
+}

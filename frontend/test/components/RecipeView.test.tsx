@@ -1,6 +1,6 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { RecipeView, type RecipeViewData } from '@/components/RecipeView';
 import { renderWithProviders, tr } from '../utils/render';
 
@@ -131,6 +131,21 @@ describe('RecipeView', () => {
     expect(screen.queryByText(tr('detail.instructions'))).toBeNull();
     expect(screen.queryByTitle(tr('detail.video'))).toBeNull();
     expect(screen.queryByText(tr('detail.stat.total'))).toBeNull();
+    expect(screen.queryByRole('button', { name: tr('imageSearch.addPhoto') })).toBeNull();
+  });
+
+  it('offers "Add photo" in place of a missing photo when the owner can add one', async () => {
+    const user = userEvent.setup();
+    const onAddImage = vi.fn();
+    const { rerender } = renderWithProviders(
+      <RecipeView recipe={{ id: 'x', title: 'Bare' }} onAddImage={onAddImage} />
+    );
+
+    await user.click(screen.getByRole('button', { name: tr('imageSearch.addPhoto') }));
+    expect(onAddImage).toHaveBeenCalledTimes(1);
+
+    rerender(<RecipeView recipe={recipe} onAddImage={onAddImage} />);
+    expect(screen.queryByRole('button', { name: tr('imageSearch.addPhoto') })).toBeNull();
   });
 
   it('shows the total time when only one of the times is known', () => {

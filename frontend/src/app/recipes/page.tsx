@@ -48,6 +48,7 @@ import { PlanRecipeDialog } from '../../components/PlanRecipeDialog';
 import { isoDate } from '../../lib/week';
 import { ImportFromUrlDialog } from '../../components/ImportFromUrlDialog';
 import { ImportFromPhotoDialog } from '../../components/ImportFromPhotoDialog';
+import { AddRecipeImageDialog } from '../../components/AddRecipeImageDialog';
 import { AiBadge } from '../../components/AiBadge';
 import { useAiFeatures } from '../../lib/aiFeatures';
 import { AppHeader, floatingBottom } from '../../components/AppHeader';
@@ -59,6 +60,7 @@ import { useTranslation } from '../../i18n/LanguageProvider';
 import { OfflineIndicator } from '../../components/OfflineIndicator';
 import { isOnlineNow, useOnline } from '../../lib/useOnline';
 import {
+  getLocalRecipe,
   getLocalRecipes,
   hasLocalRecipes,
   isLocalRecipeId,
@@ -69,6 +71,7 @@ import {
   UnauthorizedError,
   deleteRecipes,
   refreshRecipes,
+  setRecipeImage,
 } from '../../lib/recipeSync';
 import {
   useLocalChanges,
@@ -120,6 +123,7 @@ export default function RecipesPage() {
   const [usingOfflineCopy, setUsingOfflineCopy] = useState(false);
   const [urlImportOpen, setUrlImportOpen] = useState(false);
   const [photoImportOpen, setPhotoImportOpen] = useState(false);
+  const [imageTarget, setImageTarget] = useState<RecipeListItem | null>(null);
   const [moreAnchor, setMoreAnchor] = useState<HTMLElement | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -314,6 +318,24 @@ export default function RecipesPage() {
       setError(e instanceof Error ? e.message : t('recipes.import.failed'));
     } finally {
       setImporting(false);
+    }
+  };
+
+  const handleImageSave = async (imageUrl: string) => {
+    if (!imageTarget || !userId) return;
+    // The device copy is complete, so saving it with a photo keeps every other field.
+    const local = await getLocalRecipe(userId, imageTarget.id);
+    if (!local) throw new Error('Recipe not found on this device');
+    try {
+      const { recipe, queued } = await setRecipeImage(userId, local, imageUrl);
+      setRecipes((prev) => prev.map((item) => (item.id === imageTarget.id ? recipe : item)));
+      if (queued) setBulkNotice(t('offline.changesQueued'));
+    } catch (e) {
+      if (e instanceof UnauthorizedError) {
+        router.replace('/login?callbackUrl=/recipes');
+        return;
+      }
+      throw e;
     }
   };
 
@@ -603,6 +625,7 @@ export default function RecipesPage() {
             onOpen={(recipe) => router.push(`/recipes/${encodeURIComponent(recipe.id)}`)}
             onToggleSelect={selecting ? toggleSelected : undefined}
             selectedIds={selectedIds}
+            onAddImage={userId ? setImageTarget : undefined}
             renderActions={(recipe) => (
               <>
                 <IconButton
@@ -833,6 +856,16 @@ export default function RecipesPage() {
       />
 
       <ImportFromPhotoDialog open={photoImportOpen} onClose={() => setPhotoImportOpen(false)} />
+
+      {imageTarget ? (
+        <AddRecipeImageDialog
+          open
+          recipe={imageTarget}
+          aiAvailable={aiFeatures.image_search}
+          onClose={() => setImageTarget(null)}
+          onSave={handleImageSave}
+        />
+      ) : null}
 
       <AddToGroceryDialog
         open={Boolean(groceryTarget)}

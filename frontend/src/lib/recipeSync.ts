@@ -199,6 +199,28 @@ export async function saveRecipe(
   return { recipe, queued: true };
 }
 
+/** The writable fields of a stored recipe, i.e. what saving it unchanged would send. */
+export function recipeValuesOf(recipe: LocalRecipe): RecipeValues {
+  return {
+    title: recipe.title,
+    description: recipe.description,
+    ingredients: (recipe.ingredients ?? []).map(({ name, amount, unit }) => ({ name, amount, unit })),
+    instructions: recipe.instructions ?? [],
+    prepTime: recipe.prepTime,
+    cookTime: recipe.cookTime,
+    servings: recipe.servings,
+    tags: recipe.tags,
+    videoUrl: recipe.videoUrl,
+    imageUrl: recipe.imageUrl,
+    sourceUrl: recipe.sourceUrl,
+  };
+}
+
+/** Gives an existing recipe a photo, keeping everything else as it is. */
+export function setRecipeImage(userId: string, recipe: LocalRecipe, imageUrl: string): Promise<SaveResult> {
+  return saveRecipe(userId, { ...recipeValuesOf(recipe), imageUrl }, recipe.id);
+}
+
 export type DeleteResult = { deleted: string[]; notFound: string[]; queued: boolean };
 
 /**

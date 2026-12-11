@@ -56,6 +56,34 @@ afterEach(() => {
 });
 
 describe('RecipeDetailPage', () => {
+  it('adds a photo to a recipe without one from a pasted link', async () => {
+    const withPhoto = { ...recipe, imageUrl: 'https://img.example/pancakes.jpg' };
+    const { fetchMock, user } = setup((url, init) =>
+      init.method === 'PUT' ? jsonResponse({ success: true, data: withPhoto }) : okRecipe()
+    );
+
+    await user.click(await screen.findByRole('button', { name: tr('imageSearch.addPhoto') }));
+    await user.type(screen.getByLabelText(tr('imageSearch.linkLabel')), withPhoto.imageUrl);
+    await user.click(screen.getByRole('button', { name: tr('imageSearch.save') }));
+
+    expect(await screen.findByRole('img', { name: 'Pancakes' })).toHaveAttribute('src', withPhoto.imageUrl);
+    expect(fetchCalls(fetchMock, 'PUT', '/api/recipes')).toEqual([
+      {
+        url: '/api/recipes?id=r1',
+        body: {
+          title: 'Pancakes',
+          ingredients: [
+            { name: 'Flour', amount: 200, unit: 'g' },
+            { name: '  ', amount: 0, unit: '' },
+          ],
+          instructions: ['Mix', 'Fry'],
+          imageUrl: withPhoto.imageUrl,
+        },
+      },
+    ]);
+    expect(screen.queryByRole('button', { name: tr('imageSearch.addPhoto') })).toBeNull();
+  });
+
   it('loads the recipe and caches it for offline use', async () => {
     const { fetchMock } = setup();
     expect(await screen.findByRole('heading', { name: 'Pancakes' })).toBeInTheDocument();

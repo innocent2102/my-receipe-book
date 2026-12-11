@@ -1,7 +1,18 @@
 import OpenAI, { APIConnectionError, APIConnectionTimeoutError, APIError } from 'openai';
 import { AiProviderError } from './errors.js';
-import { RECIPE_SYSTEM_PROMPT, recipeUserPrompt } from './prompts.js';
-import type { RecipeAiProvider, RecipeAiRequest, RecipeAiResult } from './provider.js';
+import {
+  DISH_SEARCH_PROMPT,
+  RECIPE_SYSTEM_PROMPT,
+  dishSearchPrompt,
+  recipeUserPrompt,
+} from './prompts.js';
+import type {
+  DishSearchRequest,
+  DishSearchResult,
+  RecipeAiProvider,
+  RecipeAiRequest,
+  RecipeAiResult,
+} from './provider.js';
 import { AI_RECIPE_JSON_SCHEMA, parseAiRecipe } from './recipeSchema.js';
 
 export type OpenAiProviderOptions = {
@@ -14,6 +25,59 @@ export type OpenAiProviderOptions = {
 
 /** A recipe never needs more than this; it also caps the cost of a runaway answer. */
 const MAX_OUTPUT_TOKENS = 4000;
+/** A dish search only answers with a short list of cited pages. */
+const MAX_SEARCH_OUTPUT_TOKENS = 2000;
+const MAX_DISH_PAGES = 8;
+
+/** Search results carry tracking parameters such as `utm_source=openai`; they are dropped. */
+function cleanPageUrl(raw: string): string | null {
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    for (const key of [...url.searchParams.keys()]) {
+      if (key.toLowerCase().startsWith('utm_')) url.searchParams.delete(key);
+    }
+    url.hash = '';
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Pages cited in the answer come first (the model picked them as the best matches), then
+ * the remaining sources of its searches. Text the model wrote is never read as a URL.
+ */
+function collectDishPages(response: OpenAI.Responses.Response): DishSearchResult['pages'] {
+  const cited: DishSearchResult['pages'] = [];
+  const searched: DishSearchResult['pages'] = [];
+
+  for (const item of response.output ?? []) {
+    if (item.type === 'message') {
+      for (const part of item.content) {
+        if (part.type !== 'output_text') continue;
+        for (const annotation of part.annotations ?? []) {
+          if (annotation.type === 'url_citation') {
+            cited.push({ url: annotation.url, title: annotation.title || undefined });
+          }
+        }
+      }
+    } else if (item.type === 'web_search_call' && item.action?.type === 'search') {
+      for (const source of item.action.sources ?? []) searched.push({ url: source.url });
+    }
+  }
+
+  const pages: DishSearchResult['pages'] = [];
+  const seen = new Set<string>();
+  for (const page of [...cited, ...searched]) {
+    const url = cleanPageUrl(page.url);
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    pages.push({ ...page, url });
+    if (pages.length >= MAX_DISH_PAGES) break;
+  }
+  return pages;
+}
 
 type ResponseInput = OpenAI.Responses.ResponseCreateParamsNonStreaming['input'];
 
@@ -117,6 +181,38 @@ export function createOpenAiProvider(options: OpenAiProviderOptions): RecipeAiPr
 
       return {
         recipe: parseAiRecipe(response.output_text),
+        model: response.model ?? options.model,
+        usage: response.usage
+          ? { inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens }
+          : undefined,
+      };
+    },
+
+    async findDishPages(request: DishSearchRequest): Promise<DishSearchResult> {
+      let response: OpenAI.Responses.Response;
+      try {
+        response = await client.responses.create({
+          model: options.model,
+          instructions: DISH_SEARCH_PROMPT,
+          input: [{ role: 'user', content: [{ type: 'input_text', text: dishSearchPrompt(request) }] }],
+          tools: [{ type: 'web_search', search_context_size: 'low' }],
+          include: ['web_search_call.action.sources'],
+          reasoning: { effort: 'low' },
+          max_output_tokens: MAX_SEARCH_OUTPUT_TOKENS,
+          store: false,
+        });
+      } catch (error) {
+        throw toProviderError(error);
+      }
+
+      const refusal = findRefusal(response);
+      if (refusal) {
+        throw new AiProviderError('refused', 'The model refused to answer', { refusal });
+      }
+
+      return {
+        // A cut-off answer still carries the searches made so far, so it is used as is.
+        pages: collectDishPages(response),
         model: response.model ?? options.model,
         usage: response.usage
           ? { inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens }

@@ -1,6 +1,13 @@
 export { AiProviderError, type AiProviderErrorCode } from './errors.js';
 export { createOpenAiProvider, type OpenAiProviderOptions } from './openaiProvider.js';
-export type { AiImage, RecipeAiProvider, RecipeAiRequest, RecipeAiResult } from './provider.js';
+export type {
+  AiImage,
+  DishSearchRequest,
+  DishSearchResult,
+  RecipeAiProvider,
+  RecipeAiRequest,
+  RecipeAiResult,
+} from './provider.js';
 export { AI_RECIPE_JSON_SCHEMA, parseAiRecipe, type AiRecipe } from './recipeSchema.js';
 
 /** Cheapest current OpenAI model; override with OPENAI_MODEL. */

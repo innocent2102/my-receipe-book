@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   RECIPE_IMAGE_MAX_BYTES,
+  findRecipeImages,
   imageFileFromTransfer,
   isDisplayableImageUrl,
   readImageFromClipboard,
@@ -109,5 +110,44 @@ describe('uploadRecipeImage', () => {
     expect(await uploadRecipeImage(png)).toEqual({ errorCode: 'generic' });
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
     expect(await uploadRecipeImage(png)).toEqual({ errorCode: 'generic' });
+  });
+});
+
+describe('findRecipeImages', () => {
+  const recipe = {
+    title: 'Tomato soup',
+    description: '',
+    ingredients: [{ name: ' Tomatoes ' }, { name: '' }, {}],
+    sourceUrl: 'https://cook.example/soup',
+  };
+
+  it('sends the recipe and keeps only displayable suggestions', async () => {
+    const good = { imageUrl: 'https://img.example/a.jpg', pageUrl: 'https://cook.example/soup', origin: 'source' };
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({
+        success: true,
+        data: { candidates: [good, { ...good, imageUrl: 'javascript:alert(1)' }] },
+        meta: { aiUsed: true },
+      })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await findRecipeImages(recipe)).toEqual({ suggestions: [good], aiUsed: true });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/api/recipes/image-suggestions');
+    expect(JSON.parse(init.body as string)).toEqual({
+      title: 'Tomato soup',
+      ingredients: ['Tomatoes'],
+      sourceUrl: 'https://cook.example/soup',
+    });
+  });
+
+  it('maps server errors and network failures to error codes', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ success: false, code: 'no_image_found' }, 422)));
+    expect(await findRecipeImages(recipe)).toEqual({ errorCode: 'no_image_found' });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('nope', { status: 502 })));
+    expect(await findRecipeImages(recipe)).toEqual({ errorCode: 'generic' });
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
+    expect(await findRecipeImages(recipe)).toEqual({ errorCode: 'network' });
   });
 });

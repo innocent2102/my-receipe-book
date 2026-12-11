@@ -15,6 +15,12 @@ export { ImportError } from './fetchPage.js';
 export type { RecipeDraft } from './extract.js';
 export { createAiRecipeExtractor, type AiExtraction, type AiRecipeExtractor } from './aiFallback.js';
 export { importRecipeFromPhoto, type PhotoRecipeDraft } from './photoImport.js';
+export {
+  findRecipeImages,
+  type ImageCandidate,
+  type ImageSearchInput,
+  type ImageSearchResult,
+} from './imageSearch.js';
 
 export type ImportOptions = {
   aiExtractor?: AiRecipeExtractor;

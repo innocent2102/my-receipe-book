@@ -8,12 +8,17 @@ vi.mock('dns/promises', () => {
 const aiProvider = vi.hoisted(() => ({
   options: [] as unknown[],
   extractRecipe: vi.fn(),
+  findDishPages: vi.fn(),
 }));
 vi.mock('../src/recipeAi/index.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/recipeAi/index.js')>()),
   createOpenAiProvider: (options: unknown) => {
     aiProvider.options.push(options);
-    return { name: 'fake-ai', extractRecipe: aiProvider.extractRecipe };
+    return {
+      name: 'fake-ai',
+      extractRecipe: aiProvider.extractRecipe,
+      findDishPages: aiProvider.findDishPages,
+    };
   },
 }));
 
@@ -856,6 +861,186 @@ describe('POST /api/recipes/from-photo', () => {
     expect(limited.body.code).toBe('rate_limited');
     expect(aiProvider.extractRecipe).toHaveBeenCalledTimes(5);
     expect((await send('photo-other')).status).toBe(200);
+  });
+});
+
+describe('POST /api/recipes/image-suggestions', () => {
+  let fetchMock: MockInstance<typeof fetch>;
+  const photoPage = (image: string | null, title = 'Page') =>
+    new Response(
+      `<html><head><title>${title}</title>${
+        image ? `<meta property="og:image" content="${image}">` : ''
+      }</head><body>Food</body></html>`,
+      { headers: { 'content-type': 'text/html' } }
+    );
+  const pages: Record<string, () => Response> = {
+    'https://source.example/soup': () => photoPage('/img/source.jpg', 'Source soup'),
+    'https://a.example/tomato-soup': () => photoPage('https://cdn.a.example/soup.jpg', 'Soup A'),
+    'https://b.example/soup': () => photoPage('https://cdn.b.example/soup.webp', 'Soup B'),
+    'https://c.example/no-photo': () => photoPage(null),
+    'https://d.example/same-photo': () => photoPage('https://cdn.a.example/soup.jpg'),
+  };
+  const send = (user: string, body: Record<string, unknown>) =>
+    api.post('/api/recipes/image-suggestions').set(asUser(user)).send(body);
+
+  beforeEach(() => {
+    vi.stubEnv('OPENAI_API_KEY', 'sk-test');
+    aiProvider.findDishPages.mockReset();
+    fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const page = pages[String(input)];
+      return page ? page() : new Response('missing', { status: 404 });
+    });
+  });
+
+  afterEach(() => {
+    fetchMock.mockRestore();
+    vi.unstubAllEnvs();
+  });
+
+  it('suggests the source page photo first, then photos of pages the AI search found', async () => {
+    aiProvider.findDishPages.mockResolvedValueOnce({
+      pages: [
+        { url: 'https://a.example/tomato-soup', title: 'Cited A' },
+        { url: 'https://c.example/no-photo' },
+        { url: 'https://source.example/soup' },
+        { url: 'https://gone.example/404' },
+        { url: 'https://d.example/same-photo' },
+        { url: 'https://b.example/soup' },
+      ],
+      model: 'test-model',
+      usage: { inputTokens: 300, outputTokens: 80 },
+    });
+    const info = vi.spyOn(logger, 'info');
+
+    const res = await send('img-1', {
+      title: '  Tomato   soup ',
+      description: 'Creamy',
+      ingredients: ['tomatoes', 42, '  basil '],
+      sourceUrl: 'https://source.example/soup',
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body.meta).toEqual({ aiUsed: true });
+    expect(res.body.data.candidates).toEqual([
+      {
+        imageUrl: 'https://source.example/img/source.jpg',
+        pageUrl: 'https://source.example/soup',
+        pageTitle: 'Source soup',
+        origin: 'source',
+      },
+      {
+        imageUrl: 'https://cdn.a.example/soup.jpg',
+        pageUrl: 'https://a.example/tomato-soup',
+        pageTitle: 'Soup A',
+        origin: 'web',
+      },
+      {
+        imageUrl: 'https://cdn.b.example/soup.webp',
+        pageUrl: 'https://b.example/soup',
+        pageTitle: 'Soup B',
+        origin: 'web',
+      },
+    ]);
+    expect(aiProvider.findDishPages).toHaveBeenCalledWith({
+      title: 'Tomato soup',
+      description: 'Creamy',
+      ingredients: ['tomatoes', 'basil'],
+    });
+    // The source page is fetched once, not again as a search result.
+    expect(fetchMock.mock.calls.filter(([url]) => String(url) === 'https://source.example/soup')).toHaveLength(1);
+    expect(info).toHaveBeenCalledWith(
+      'recipe_image_search.succeeded',
+      expect.objectContaining({
+        candidates: 3,
+        ai: expect.objectContaining({ model: 'test-model', pagesFound: 6 }),
+        pages: expect.arrayContaining([
+          { host: 'c.example', origin: 'web', outcome: 'no_photo' },
+          { host: 'gone.example', origin: 'web', outcome: 'failed', code: 'fetch_failed' },
+          { host: 'd.example', origin: 'web', outcome: 'duplicate' },
+        ]),
+      })
+    );
+    expect(db().prepare('SELECT COUNT(*) AS n FROM recipes').get()).toEqual({ n: 0 });
+    info.mockRestore();
+  });
+
+  it('still suggests the source page photo to users without the AI entitlement', async () => {
+    const restore = setAiEntitlementPolicy((_user, feature) => feature !== 'image_search');
+
+    const withSource = await send('img-free', { title: 'Soup', sourceUrl: 'https://source.example/soup' });
+    const withoutSource = await send('img-free', { title: 'Soup' });
+    restore();
+
+    expect(withSource.status).toBe(200);
+    expect(withSource.body.meta).toEqual({ aiUsed: false });
+    expect(withSource.body.data.candidates).toHaveLength(1);
+    expect(withoutSource.status).toBe(403);
+    expect(withoutSource.body.code).toBe('ai_not_entitled');
+    expect(aiProvider.findDishPages).not.toHaveBeenCalled();
+  });
+
+  it('keeps the source photo when the AI search fails, and answers 503 when nothing else is left', async () => {
+    aiProvider.findDishPages.mockRejectedValue(new AiProviderError('rate_limited', 'slow down'));
+
+    const withSource = await send('img-ai-down', { title: 'Soup', sourceUrl: 'https://source.example/soup' });
+    expect(withSource.status).toBe(200);
+    expect(withSource.body.data.candidates.map((c: { origin: string }) => c.origin)).toEqual(['source']);
+    expect(withSource.body.meta).toEqual({ aiUsed: false });
+
+    const warn = vi.spyOn(logger, 'warn');
+    const withoutSource = await send('img-ai-down', { title: 'Soup' });
+    expect(withoutSource.status).toBe(503);
+    expect(withoutSource.body.code).toBe('ai_unavailable');
+    expect(warn).toHaveBeenCalledWith(
+      'recipe_image_search.failed',
+      expect.objectContaining({ code: 'ai_unavailable', details: { ai: { code: 'rate_limited', message: 'slow down' } } })
+    );
+    warn.mockRestore();
+  });
+
+  it('answers 503 ai_unavailable without a source page when no AI is configured', async () => {
+    vi.stubEnv('OPENAI_API_KEY', '');
+
+    const res = await send('img-no-ai', { title: 'Soup' });
+
+    expect(res.status).toBe(503);
+    expect(res.body.code).toBe('ai_unavailable');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('answers 422 no_image_found when no page has a photo', async () => {
+    aiProvider.findDishPages.mockResolvedValueOnce({
+      pages: [{ url: 'https://c.example/no-photo' }],
+      model: 'test-model',
+    });
+
+    const res = await send('img-none', { title: 'Soup' });
+
+    expect(res.status).toBe(422);
+    expect(res.body.code).toBe('no_image_found');
+  });
+
+  it('requires a title', async () => {
+    const res = await send('img-untitled', { title: '   ' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('missing_title');
+    expect(aiProvider.findDishPages).not.toHaveBeenCalled();
+  });
+
+  it('rate-limits each user to 5 searches a minute', async () => {
+    aiProvider.findDishPages.mockResolvedValue({
+      pages: [{ url: 'https://a.example/tomato-soup' }],
+      model: 'test-model',
+    });
+
+    for (let i = 0; i < 5; i += 1) {
+      expect((await send('img-busy', { title: 'Soup' })).status).toBe(200);
+    }
+    const limited = await send('img-busy', { title: 'Soup' });
+    expect(limited.status).toBe(429);
+    expect(limited.body.code).toBe('rate_limited');
+    expect(aiProvider.findDishPages).toHaveBeenCalledTimes(5);
   });
 });
 

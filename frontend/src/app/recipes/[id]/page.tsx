@@ -45,7 +45,9 @@ import {
   syncedRecipeId,
   type LocalRecipe,
 } from '../../../lib/localDb';
-import { RequestError, UnauthorizedError, refreshRecipe } from '../../../lib/recipeSync';
+import { RequestError, UnauthorizedError, refreshRecipe, setRecipeImage } from '../../../lib/recipeSync';
+import { useAiFeatures } from '../../../lib/aiFeatures';
+import { AddRecipeImageDialog } from '../../../components/AddRecipeImageDialog';
 import {
   useLocalChanges,
   useLocalUserId,
@@ -76,6 +78,9 @@ export default function RecipeDetailPage() {
   const [planOpen, setPlanOpen] = useState(false);
   const [planNotice, setPlanNotice] = useState<string | null>(null);
   const [pdfError, setPdfError] = useState(false);
+  const [imageOpen, setImageOpen] = useState(false);
+  const [imageQueued, setImageQueued] = useState(false);
+  const aiFeatures = useAiFeatures(status === 'authenticated' && online);
 
   const callbackUrl = recipeId ? `/recipes/${encodeURIComponent(recipeId)}` : '/recipes';
 
@@ -176,6 +181,21 @@ export default function RecipeDetailPage() {
   const groceryCandidates = (recipe?.ingredients ?? []).filter(
     (ingredient) => ingredient.name.trim() !== ''
   );
+
+  const handleImageSave = async (imageUrl: string) => {
+    if (!recipe || !userId) return;
+    try {
+      const saved = await setRecipeImage(userId, recipe, imageUrl);
+      setRecipe(saved.recipe);
+      setImageQueued(saved.queued);
+    } catch (e) {
+      if (e instanceof UnauthorizedError) {
+        router.replace(`/login?callbackUrl=${encodeURIComponent(callbackUrl)}`);
+        return;
+      }
+      throw e;
+    }
+  };
 
   return (
     <>
@@ -284,6 +304,7 @@ export default function RecipeDetailPage() {
         ) : recipe ? (
           <RecipeView
             recipe={recipe}
+            onAddImage={() => setImageOpen(true)}
             actions={
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
                 <Button
@@ -355,6 +376,27 @@ export default function RecipeDetailPage() {
         recipeId={recipe?.id}
         onClose={() => setShareOpen(false)}
       />
+
+      {recipe && imageOpen ? (
+        <AddRecipeImageDialog
+          open
+          recipe={recipe}
+          aiAvailable={aiFeatures.image_search}
+          onClose={() => setImageOpen(false)}
+          onSave={handleImageSave}
+        />
+      ) : null}
+
+      <Snackbar
+        open={imageQueued}
+        autoHideDuration={5000}
+        onClose={() => setImageQueued(false)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      >
+        <Alert severity="info" onClose={() => setImageQueued(false)}>
+          {t('offline.changesQueued')}
+        </Alert>
+      </Snackbar>
 
       <AddToGroceryDialog
         open={groceryOpen}
