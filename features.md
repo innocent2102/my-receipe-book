@@ -69,7 +69,8 @@ implementation so the list is easy to keep up to date.
   hovering the description shows it in full in a tooltip
   (`frontend/src/components/RecipeCards.tsx`, `frontend/src/app/recipes/page.tsx`).
 - **"New recipe" floating button** and an overflow (⋮) menu for link import, file import and
-  export; an "inspiration" banner invites you to import a recipe from a website.
+  export; an "inspiration" banner at the top of the list (above the search, shown while online)
+  invites you to import a recipe from a website.
 - **Search** across title, description, ingredient names and tags. Multiple words narrow the
   results (all terms must match), with a live result count, a clear button and a dedicated
   "no matching recipes" state.
@@ -77,6 +78,15 @@ implementation so the list is easy to keep up to date.
   (case-insensitive), combined with the search. The active tag shows as a removable chip under
   the search box; clicking the tag again also clears it. Tags are plain labels in selection mode
   (`frontend/src/components/RecipeCards.tsx` `onTagClick`, `frontend/src/app/recipes/page.tsx`).
+- **Pagination** of the (filtered) recipe list in the browser: page numbers with first/previous/
+  next/last buttons, a "1–12 of 40" range and a per-page picker offering 12, 24, 48 or 96
+  recipes (multiples of the 2- and 3-column grid; default 12). The choice is remembered on the
+  device in `localStorage` (`recipe-book.recipesPerPage`). A new search, tag or page size
+  returns to page 1, changing page scrolls back to the top of the list, and the page is clamped
+  when deletions shrink the list. The controls are hidden when everything fits on 12 cards.
+  "Select all" in selection mode still selects every matching recipe, not just the current page
+  (`frontend/src/components/ListPagination.tsx`, `frontend/src/lib/pageSize.ts`,
+  `frontend/src/app/recipes/page.tsx`).
 - **Recipe detail view** with a hero photo, stat tiles (prep, cook, total time), large
   "Add to shopping list" and "Plan meal" buttons, and share / edit / export / download PDF / print in the header
   (`frontend/src/app/recipes/[id]/page.tsx`, `frontend/src/components/RecipeView.tsx`). Sections
@@ -108,8 +118,9 @@ implementation so the list is easy to keep up to date.
   up to 20 links, only http(s) URLs, and only recipes owned by the same user (never the recipe
   itself). Linked recipe titles are looked up when reading, so renamed recipes show their new name
   and deleted ones disappear. Shared links show linked recipes as plain text and a share copy keeps
-  only the web links. Recipes saved offline that link to a not-yet-synced recipe are queued and the
-  local id is swapped for the server id on sync (`withSyncedLinks` in `frontend/src/lib/recipeSync.ts`).
+  only the web links. Recipes saved offline that link to a not-yet-synced recipe are queued, sent
+  after the linked recipe has been created, and the local id is swapped for the server id
+  (`withSyncedLinks` and `replay` in `frontend/src/lib/recipeSync.ts`).
   The PDF/print views and website import don't include these links.
 - **Edit a recipe** — the same form pre-filled with the current values
   (`frontend/src/app/recipes/[id]/edit/page.tsx`, shared `frontend/src/components/RecipeForm.tsx`).

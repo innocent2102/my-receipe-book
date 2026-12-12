@@ -187,6 +187,77 @@ describe('RecipesPage', () => {
     });
   });
 
+  describe('pagination', () => {
+    const many = Array.from({ length: 30 }, (_, index) => ({
+      id: `m${index + 1}`,
+      title: `Dish ${String(index + 1).padStart(2, '0')}`,
+      tags: index % 2 ? ['odd'] : ['even'],
+    }));
+    const setupMany = () =>
+      setup((url, init) => (url === '/api/recipes' && !init.method ? jsonResponse({ success: true, data: many }) : undefined));
+    const shownTitles = () => screen.getAllByRole('heading', { name: /^Dish / }).map((heading) => heading.textContent);
+    const range = (from: number, to: number, total: number) => tr('recipes.pagination.range', { from, to, total });
+    const perPage = () => screen.getByRole('combobox', { name: tr('recipes.pagination.perPage') });
+
+    it('shows one page at a time and moves between pages', async () => {
+      const { user } = setupMany();
+      await screen.findAllByRole('heading', { name: /^Dish / });
+
+      const firstPage = shownTitles();
+      expect(firstPage).toHaveLength(12);
+      expect(screen.getByText(range(1, 12, 30))).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: tr('recipes.pagination.page', { page: 3 }) }));
+      expect(shownTitles()).toHaveLength(6);
+      expect(screen.getByText(range(25, 30, 30))).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: tr('recipes.pagination.current', { page: 3 }) })).toHaveAttribute(
+        'aria-current'
+      );
+
+      await user.click(screen.getByRole('button', { name: tr('recipes.pagination.previous') }));
+      expect(screen.getByText(range(13, 24, 30))).toBeInTheDocument();
+      expect(shownTitles().some((title) => firstPage.includes(title))).toBe(false);
+    });
+
+    it('lets the user pick the page size, remembers it and starts again from the first page', async () => {
+      const { user, unmount } = setupMany();
+      await screen.findAllByRole('heading', { name: /^Dish / });
+      await user.click(screen.getByRole('button', { name: tr('recipes.pagination.page', { page: 2 }) }));
+
+      await user.click(perPage());
+      expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['12', '24', '48', '96']);
+      await user.click(screen.getByRole('option', { name: '24' }));
+
+      expect(shownTitles()).toHaveLength(24);
+      expect(screen.getByText(range(1, 24, 30))).toBeInTheDocument();
+      expect(window.localStorage.getItem('recipe-book.recipesPerPage')).toBe('24');
+
+      unmount();
+      setupMany();
+      await screen.findAllByRole('heading', { name: /^Dish / });
+      await waitFor(() => expect(shownTitles()).toHaveLength(24));
+    });
+
+    it('returns to the first page when the search or tag changes', async () => {
+      const { user } = setupMany();
+      await screen.findAllByRole('heading', { name: /^Dish / });
+      await user.click(screen.getByRole('button', { name: tr('recipes.pagination.page', { page: 3 }) }));
+
+      await user.type(screen.getByRole('searchbox'), 'dish');
+      expect(screen.getByText(range(1, 12, 30))).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: tr('recipes.pagination.page', { page: 2 }) }));
+      await user.click(screen.getAllByRole('button', { name: tr('recipes.tagFilter.showAria', { tag: 'odd' }) })[0]);
+      expect(screen.getByText(range(1, 12, 15))).toBeInTheDocument();
+    });
+
+    it('hides the controls when every recipe fits on the smallest page', async () => {
+      setup();
+      await loadedTitle();
+      expect(screen.queryByRole('navigation', { name: tr('recipes.pagination.label') })).not.toBeInTheDocument();
+    });
+  });
+
   describe('deleting', () => {
     it('confirms before deleting and removes the card', async () => {
       const { fetchMock, user } = setup();

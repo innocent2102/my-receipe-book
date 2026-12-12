@@ -137,17 +137,35 @@ async function deliver(userId: string, op: OutboxOp): Promise<void> {
   }
 }
 
+/** Local ids of queued creates this change links to as "serve with" (other than itself). */
+const linkedQueuedCreates = (op: OutboxOp, queuedCreates: Set<string>) =>
+  op.kind === 'delete'
+    ? false
+    : (op.values.servedWith ?? []).some(
+        (link) => 'recipeId' in link && link.recipeId !== op.recipeId && queuedCreates.has(link.recipeId)
+      );
+
 async function replay(userId: string): Promise<void> {
-  for (const op of await getOutbox(userId)) {
-    try {
-      await deliver(userId, op);
-    } catch (error) {
-      // Still unreachable: keep this and everything after it for the next attempt.
-      if (isTransient(error)) return;
-      // Rejected for good (e.g. invalid data): drop it so it cannot block the queue.
-      await completeOp(userId, op);
-      if (op.kind === 'create') await removeLocalRecipes(userId, [op.recipeId]);
+  let pending = await getOutbox(userId);
+  const queuedCreates = new Set(pending.filter((op) => op.kind === 'create').map((op) => op.recipeId));
+  while (pending.length > 0) {
+    // Changes linking to a recipe whose create is still queued wait until it has a server id.
+    // When nothing can go ahead (recipes linking to each other), send in order anyway.
+    const ready = pending.filter((op) => !linkedQueuedCreates(op, queuedCreates));
+    const batch = ready.length > 0 ? ready : pending.slice(0, 1);
+    for (const op of batch) {
+      try {
+        await deliver(userId, op);
+      } catch (error) {
+        // Still unreachable: keep this and everything after it for the next attempt.
+        if (isTransient(error)) return;
+        // Rejected for good (e.g. invalid data): drop it so it cannot block the queue.
+        await completeOp(userId, op);
+        if (op.kind === 'create') await removeLocalRecipes(userId, [op.recipeId]);
+      }
+      queuedCreates.delete(op.recipeId);
     }
+    pending = pending.filter((op) => !batch.includes(op));
   }
 }
 

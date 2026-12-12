@@ -258,9 +258,13 @@ describe('recipeSync', () => {
     });
 
     it('queues a recipe linking to one not on the server yet and sends it with the server id', async () => {
+      // Steak's change is older than the recipe it links to, so it is queued first and has to wait.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2024-01-02T00:00:00.000Z'));
       setOnline(false);
       const fries = await saveRecipe('u1', values('Fries'));
       vi.restoreAllMocks();
+      vi.setSystemTime(new Date('2024-01-01T00:00:00.000Z'));
       const steak: RecipeValues = {
         ...values('Steak'),
         servedWith: [
@@ -274,6 +278,8 @@ describe('recipeSync', () => {
       });
 
       const result = await saveRecipe('u1', steak);
+      vi.useRealTimers();
+      expect((await getOutbox('u1')).map((op) => op.kind === 'create' && op.values.title)).toEqual(['Steak', 'Fries']);
       await flushOutbox('u1');
 
       expect(result.queued).toBe(true);
