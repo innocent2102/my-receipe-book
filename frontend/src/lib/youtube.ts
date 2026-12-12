@@ -45,3 +45,9 @@ export function youTubeEmbedUrl(url: string): string | null {
   const id = extractYouTubeId(url);
   return id ? `https://www.youtube-nocookie.com/embed/${id}` : null;
 }
+
+/** The video's thumbnail; `hqdefault` exists for every video, unlike `maxresdefault`. */
+export function youTubeThumbnailUrl(url: string): string | null {
+  const id = extractYouTubeId(url);
+  return id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : null;
+}

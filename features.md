@@ -64,8 +64,9 @@ implementation so the list is easy to keep up to date.
 
 - **Recipe cards** in a responsive 1/2/3-column grid: recipes with a photo get a hero image with
   tag, time and servings chips laid over it; recipes without one get a tinted placeholder cover
-  of the same size with the same chips, so every card lines up.
-  Every card shows an ingredient summary and round action buttons
+  of the same size with the same chips, so every card lines up. All cards share one width and
+  height, show the title and a short description (no ingredients) and round action buttons;
+  hovering the description shows it in full in a tooltip
   (`frontend/src/components/RecipeCards.tsx`, `frontend/src/app/recipes/page.tsx`).
 - **"New recipe" floating button** and an overflow (⋮) menu for link import, file import and
   export; an "inspiration" banner invites you to import a recipe from a website.
@@ -137,6 +138,11 @@ implementation so the list is easy to keep up to date.
 - **Thumbnails with a tinted placeholder** in the planner and the import preview
   (`frontend/src/components/RecipeThumbnail.tsx`); recipe cards show the photo as a hero image,
   or a placeholder cover of the same 16:9 size (`frontend/src/components/RecipeCards.tsx`).
+- **YouTube thumbnail as a fallback photo** — a recipe without its own photo but with a YouTube
+  link shows the video's thumbnail (`i.ytimg.com/.../hqdefault.jpg`) on its card, recipe page
+  and planner thumbnail. It is display-only (`recipeCoverUrl` in `frontend/src/lib/recipeImage.ts`,
+  `youTubeThumbnailUrl` in `frontend/src/lib/youtube.ts`), nothing is stored, and a photo added
+  later takes precedence.
 - **Imported recipes pick up the site's photo** from JSON-LD, microdata or the page's
   `og:image`, so a link import arrives with a picture already attached.
 - **Quick "Add photo" for recipes without one** — a recipe card with the placeholder cover and

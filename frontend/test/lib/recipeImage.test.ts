@@ -5,6 +5,7 @@ import {
   imageFileFromTransfer,
   isDisplayableImageUrl,
   readImageFromClipboard,
+  recipeCoverUrl,
   uploadRecipeImage,
 } from '@/lib/recipeImage';
 
@@ -34,6 +35,21 @@ describe('isDisplayableImageUrl', () => {
     [undefined, false],
   ])('%s -> %s', (value, expected) => {
     expect(isDisplayableImageUrl(value)).toBe(expected);
+  });
+});
+
+describe('recipeCoverUrl', () => {
+  const video = 'https://youtu.be/dQw4w9WgXcQ';
+  const thumb = 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg';
+
+  it.each([
+    [{ imageUrl: ' /api/images/1 ', videoUrl: video }, '/api/images/1'],
+    [{ videoUrl: video }, thumb],
+    [{ imageUrl: 'javascript:alert(1)', videoUrl: video }, thumb],
+    [{ videoUrl: 'https://vimeo.com/123' }, undefined],
+    [{}, undefined],
+  ])('%o -> %s', (recipe, expected) => {
+    expect(recipeCoverUrl(recipe)).toBe(expected);
   });
 });
 

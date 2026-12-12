@@ -1,15 +1,14 @@
 'use client';
 
-import { Box, Button, ButtonBase, Card, Checkbox, Chip, Stack, Typography } from '@mui/material';
+import { Box, Button, ButtonBase, Card, Checkbox, Chip, Stack, Tooltip, Typography } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import ScheduleIcon from '@mui/icons-material/Schedule';
 import PeopleOutlineIcon from '@mui/icons-material/PeopleOutline';
-import KitchenOutlinedIcon from '@mui/icons-material/KitchenOutlined';
 import RestaurantIcon from '@mui/icons-material/Restaurant';
 import AddPhotoIcon from '@mui/icons-material/AddPhotoAlternateOutlined';
 import type { ReactNode } from 'react';
 import { useTranslation } from '../i18n/LanguageProvider';
-import { isDisplayableImageUrl } from '../lib/recipeImage';
+import { recipeCoverUrl } from '../lib/recipeImage';
 
 export type RecipeSummary = {
   id: string;
@@ -22,10 +21,11 @@ export type RecipeSummary = {
   servings?: number;
   tags?: string[];
   imageUrl?: string;
+  videoUrl?: string;
   sourceUrl?: string;
 };
 
-/** Comma-separated ingredient names for the compact card summary. */
+/** Comma-separated ingredient names, used to search the recipe list. */
 export const ingredientNames = (recipe: RecipeSummary) =>
   (recipe.ingredients ?? [])
     .map((ing) => ing.name?.trim())
@@ -73,8 +73,10 @@ export function RecipeCards({ recipes, onOpen, renderActions, onToggleSelect, se
       sx={{
         display: 'grid',
         gap: 2,
-        gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(3, 1fr)' },
-        alignItems: 'start',
+        // minmax(0, 1fr) keeps long text from widening a column; equal auto rows give every tile the same height.
+        gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(3, minmax(0, 1fr))' },
+        gridAutoRows: '1fr',
+        alignItems: 'stretch',
       }}
     >
       {recipes.map((recipe) => (
@@ -110,8 +112,8 @@ function RecipeCard({
 }) {
   const { t } = useTranslation();
   const minutes = totalMinutes(recipe);
-  const ingredientSummary = ingredientNames(recipe);
-  const hasImage = isDisplayableImageUrl(recipe.imageUrl);
+  const coverUrl = recipeCoverUrl(recipe);
+  const hasImage = coverUrl !== undefined;
   const tags = recipe.tags ?? [];
 
   const timeTitle = [
@@ -148,6 +150,7 @@ function RecipeCard({
       sx={{
         display: 'flex',
         flexDirection: 'column',
+        height: '100%',
         position: 'relative',
         ...(selection?.selected
           ? { outline: 2, outlineStyle: 'solid', outlineColor: 'primary.main', outlineOffset: -2 }
@@ -175,7 +178,11 @@ function RecipeCard({
         onClick={selection ? selection.onToggle : onOpen}
         tabIndex={selection ? -1 : undefined}
         sx={{
-          display: 'block',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'stretch',
+          justifyContent: 'flex-start',
+          flexGrow: 1,
           textAlign: 'left',
           width: '100%',
           '&:hover .recipe-card-title': { color: 'primary.main' },
@@ -194,7 +201,7 @@ function RecipeCard({
             {hasImage ? (
               <Box
                 component="img"
-                src={recipe.imageUrl}
+                src={coverUrl}
                 alt={recipe.title}
                 loading="lazy"
                 sx={{ display: 'block', width: '100%', height: '100%', objectFit: 'cover' }}
@@ -257,34 +264,14 @@ function RecipeCard({
               {recipe.title}
             </Typography>
             {recipe.description ? (
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, ...clamp(2) }}>
-                {recipe.description}
-              </Typography>
+              <Tooltip title={recipe.description} placement="bottom-start" enterDelay={400}>
+                <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, ...clamp(2) }}>
+                  {recipe.description}
+                </Typography>
+              </Tooltip>
             ) : null}
           </Box>
         </Box>
-
-        {ingredientSummary ? (
-          <Box
-            sx={{
-              mx: 2,
-              mb: 1.5,
-              px: 1.5,
-              py: 1,
-              borderRadius: 1.5,
-              bgcolor: 'background.subtle',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 1,
-              color: 'text.secondary',
-            }}
-          >
-            <KitchenOutlinedIcon sx={{ fontSize: 18, color: 'warning.main', flexShrink: 0 }} />
-            <Typography variant="caption" noWrap>
-              {ingredientSummary}
-            </Typography>
-          </Box>
-        ) : null}
       </ButtonBase>
 
       {onAddImage && !hasImage ? (

@@ -33,6 +33,23 @@ describe('ingredientNames', () => {
 });
 
 describe('RecipeCards', () => {
+  it('lays the cards out in equal columns and rows, each filling its cell', () => {
+    renderWithProviders(<RecipeCards recipes={recipes} onOpen={vi.fn()} renderActions={() => null} />);
+
+    const [card] = screen.getAllByRole('article');
+    expect(card.parentElement).toHaveStyle({ gridAutoRows: '1fr', alignItems: 'stretch' });
+    expect(card).toHaveStyle({ height: '100%' });
+  });
+
+  it('shows the full description in a tooltip on hover', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<RecipeCards recipes={recipes} onOpen={vi.fn()} renderActions={() => null} />);
+
+    await user.hover(screen.getByText('Fluffy'));
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Fluffy');
+  });
+
   it('renders one card per recipe with its details', () => {
     renderWithProviders(
       <RecipeCards recipes={recipes} onOpen={vi.fn()} renderActions={(r) => <button>{`Delete ${r.title}`}</button>} />
@@ -41,7 +58,7 @@ describe('RecipeCards', () => {
     expect(screen.getAllByRole('article')).toHaveLength(2);
     expect(screen.getByRole('heading', { name: 'Pancakes' })).toBeInTheDocument();
     expect(screen.getByText('Fluffy')).toBeInTheDocument();
-    expect(screen.getByText('Flour, Milk')).toBeInTheDocument();
+    expect(screen.queryByText('Flour, Milk')).toBeNull();
     expect(screen.getByText(tr('recipes.chip.time', { minutes: 15 }))).toBeInTheDocument();
     expect(screen.getByText(tr('recipes.chip.portions', { count: 2 }))).toBeInTheDocument();
     expect(screen.getByText('quick')).toBeInTheDocument();
@@ -110,6 +127,24 @@ describe('RecipeCards', () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
+  it('uses the YouTube thumbnail as the cover of a recipe without a photo', () => {
+    renderWithProviders(
+      <RecipeCards
+        recipes={[{ id: 'v', title: 'Ramen', videoUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }]}
+        onOpen={vi.fn()}
+        renderActions={() => null}
+        onAddImage={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole('img', { name: 'Ramen' })).toHaveAttribute(
+      'src',
+      'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'
+    );
+    expect(screen.queryByTestId('recipe-cover-placeholder')).toBeNull();
+    expect(screen.queryByRole('button', { name: tr('imageSearch.addPhotoFor', { title: 'Ramen' }) })).toBeNull();
+  });
+
   it('hides "Add photo" in selection mode', () => {
     renderWithProviders(
       <RecipeCards
@@ -129,6 +164,14 @@ describe('RecipeThumbnail', () => {
   it('shows the photo for a displayable url', () => {
     renderWithProviders(<RecipeThumbnail imageUrl="/api/images/1" alt="Soup" />);
     expect(screen.getByRole('img', { name: 'Soup' })).toHaveAttribute('src', '/api/images/1');
+  });
+
+  it('falls back to the YouTube thumbnail when there is no photo', () => {
+    renderWithProviders(<RecipeThumbnail videoUrl="https://youtu.be/dQw4w9WgXcQ" alt="Soup" />);
+    expect(screen.getByRole('img', { name: 'Soup' })).toHaveAttribute(
+      'src',
+      'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'
+    );
   });
 
   it.each([undefined, '', 'javascript:alert(1)', 'not a url'])('falls back to a placeholder for %s', (url) => {

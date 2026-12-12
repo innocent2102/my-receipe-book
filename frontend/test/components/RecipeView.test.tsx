@@ -148,6 +148,17 @@ describe('RecipeView', () => {
     expect(screen.queryByRole('button', { name: tr('imageSearch.addPhoto') })).toBeNull();
   });
 
+  it('shows the YouTube thumbnail as the photo when the recipe has none', () => {
+    renderWithProviders(
+      <RecipeView recipe={{ ...recipe, imageUrl: undefined }} onAddImage={vi.fn()} />
+    );
+    expect(screen.getByRole('img', { name: 'Tomato soup' })).toHaveAttribute(
+      'src',
+      'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'
+    );
+    expect(screen.queryByRole('button', { name: tr('imageSearch.addPhoto') })).toBeNull();
+  });
+
   it('shows the total time when only one of the times is known', () => {
     renderWithProviders(<RecipeView recipe={{ id: 'x', title: 'Quick', cookTime: 5 }} />);
     expect(screen.getAllByText(tr('detail.minutes', { minutes: 5 }))).toHaveLength(2);

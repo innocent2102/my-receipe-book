@@ -502,6 +502,7 @@ export default function RecipesPage() {
                   borderRadius: 4,
                   bgcolor: 'background.paper',
                   minHeight: 56,
+                  fontFamily: 'var(--font-headline)',
                 },
               }}
               InputProps={{

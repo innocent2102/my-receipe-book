@@ -412,6 +412,7 @@ export default function PlannerPage() {
                               >
                                 <RecipeThumbnail
                                   imageUrl={entry.recipe.imageUrl}
+                                  videoUrl={entry.recipe.videoUrl}
                                   alt={entry.recipe.title}
                                   size={44}
                                 />

@@ -34,10 +34,20 @@ function hasServiceWorker(): boolean {
  * next-pwa's `register` option only reaches the Pages Router entry (main.js),
  * so with the App Router the worker has to be registered here. The worker
  * (public/sw.js) is only generated for production builds.
+ *
+ * In development a worker left behind by an earlier `next start` on the same
+ * origin is unregistered instead: it would serve stale cached pages and its
+ * update check fails on the previous build's missing precache files.
  */
 function registerServiceWorker(): void {
-  if (process.env.NODE_ENV !== 'production') return;
   if (typeof navigator === 'undefined' || !navigator.serviceWorker) return;
+  if (process.env.NODE_ENV !== 'production') {
+    navigator.serviceWorker
+      .getRegistrations?.()
+      .then((registrations) => Promise.all(registrations.map((registration) => registration.unregister())))
+      .catch(() => {});
+    return;
+  }
   navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {
     // Unsupported or blocked (e.g. private mode): the app just has no offline pages.
   });

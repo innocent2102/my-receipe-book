@@ -3,10 +3,12 @@
 import { Box } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import RestaurantIcon from '@mui/icons-material/Restaurant';
-import { isDisplayableImageUrl } from '../lib/recipeImage';
+import { recipeCoverUrl } from '../lib/recipeImage';
 
 interface RecipeThumbnailProps {
   imageUrl?: string;
+  /** A YouTube link whose thumbnail stands in when there is no photo. */
+  videoUrl?: string;
   alt: string;
   /** Square edge length in pixels, or a responsive sx width/height value. */
   size?: number | string;
@@ -14,7 +16,8 @@ interface RecipeThumbnailProps {
 }
 
 /** Recipe photo with a neutral placeholder, so lists keep an even rhythm without one. */
-export function RecipeThumbnail({ imageUrl, alt, size = 56, rounded = 1 }: RecipeThumbnailProps) {
+export function RecipeThumbnail({ imageUrl, videoUrl, alt, size = 56, rounded = 1 }: RecipeThumbnailProps) {
+  const coverUrl = recipeCoverUrl({ imageUrl, videoUrl });
   const sx = {
     width: size,
     height: size,
@@ -23,7 +26,7 @@ export function RecipeThumbnail({ imageUrl, alt, size = 56, rounded = 1 }: Recip
     overflow: 'hidden',
   } as const;
 
-  if (!isDisplayableImageUrl(imageUrl)) {
+  if (!coverUrl) {
     return (
       <Box
         sx={{
@@ -43,6 +46,6 @@ export function RecipeThumbnail({ imageUrl, alt, size = 56, rounded = 1 }: Recip
   return (
     // A plain <img>: photos can come from any imported site, which next/image would
     // need configured per domain.
-    <Box component="img" src={imageUrl} alt={alt} loading="lazy" sx={{ ...sx, objectFit: 'cover' }} />
+    <Box component="img" src={coverUrl} alt={alt} loading="lazy" sx={{ ...sx, objectFit: 'cover' }} />
   );
 }
