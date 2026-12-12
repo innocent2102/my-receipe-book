@@ -86,6 +86,7 @@ describe('GroceryPage', () => {
 
     expect(await screen.findByRole('checkbox', { name: /Butter/ })).toHaveTextContent('250 g');
     expect(name).toHaveValue('');
+    expect(name).toHaveFocus();
     await waitFor(() =>
       expect(fetchCalls(fetchMock, 'POST', '/api/grocery')[0]?.body).toEqual({
         items: [{ name: 'Butter', amount: 250, unit: 'g' }],

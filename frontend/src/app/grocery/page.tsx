@@ -59,6 +59,7 @@ export default function GroceryPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [newName, setNewName] = useState('');
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
   const [newAmount, setNewAmount] = useState<number | ''>('');
   const [newUnit, setNewUnit] = useState('');
   const syncing = useRef(false);
@@ -197,6 +198,8 @@ export default function GroceryPage() {
     setNewName('');
     setNewAmount('');
     setNewUnit('');
+    // Back to the name field so the next item can be typed straight away.
+    nameInputRef.current?.focus();
   };
 
   if (signInRequired) {
@@ -238,7 +241,7 @@ export default function GroceryPage() {
               onInputChange={(_event, value) => setNewName(value)}
               onChange={(_event, value) => setNewName(typeof value === 'string' ? value : '')}
               renderInput={(params) => (
-                <TextField {...params} size="small" label={t('grocery.itemName')} />
+                <TextField {...params} inputRef={nameInputRef} size="small" label={t('grocery.itemName')} />
               )}
             />
             <TextField

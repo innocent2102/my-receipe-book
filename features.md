@@ -108,6 +108,9 @@ implementation so the list is easy to keep up to date.
   another recipe; it also works on shared links.
 - **Add a recipe** — title, description, prep/cook time, servings, ingredients, step-by-step
   instructions, tags and an optional video link (`frontend/src/app/recipes/add/page.tsx`).
+  "Add ingredient" puts the new row at the top of the list and focuses its name field, and
+  "Add step" focuses the new step at the end, so you can type right away (`RecipeForm`
+  `addIngredient`/`addInstruction`).
 - **Serve with** — a recipe can recommend side dishes: links to other recipes in your collection
   (picked from an autocomplete of your recipes, `useLinkableRecipes` in
   `frontend/src/lib/useLocalUser.ts`) and/or external web pages with an optional name. Links are
@@ -204,7 +207,8 @@ implementation so the list is easy to keep up to date.
   (`backend/src/routes/grocery.ts`, `frontend/src/app/grocery/page.tsx`).
 - **Add ingredients straight from a recipe** through a picker dialog where you select only the
   items you still need (`frontend/src/components/AddToGroceryDialog.tsx`).
-- **Add items manually**, with ingredient autocomplete.
+- **Add items manually**, with ingredient autocomplete. After adding, the cursor goes back to the
+  item name field so several items can be typed in a row (`frontend/src/app/grocery/page.tsx`).
 - **Item cards** split into "To buy" and "Bought" sections; tapping a card ticks it off, with the
   amount highlighted and bought items struck through.
 - **Automatic merging** — the same ingredient in the same unit becomes one line with summed

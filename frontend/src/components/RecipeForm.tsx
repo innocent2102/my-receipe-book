@@ -105,7 +105,14 @@ export function RecipeForm({
     (initialValues?.ingredients ?? []).map((ing) => ({ id: generateId(), ...ing }))
   );
   const pendingIngredientFocus = useRef<{ button: HTMLButtonElement; actions: HTMLElement } | null>(null);
+  const ingredientNameInputs = useRef(new Map<string, HTMLInputElement>());
+  const pendingNameFocus = useRef<string | null>(null);
   useLayoutEffect(() => {
+    const newRowId = pendingNameFocus.current;
+    if (newRowId) {
+      pendingNameFocus.current = null;
+      ingredientNameInputs.current.get(newRowId)?.focus();
+    }
     const pending = pendingIngredientFocus.current;
     if (!pending) return;
     pendingIngredientFocus.current = null;
@@ -117,6 +124,14 @@ export function RecipeForm({
   const [instructions, setInstructions] = useState<InstructionItem[]>(() =>
     (initialValues?.instructions ?? []).map((text) => ({ id: generateId(), text }))
   );
+  const instructionInputs = useRef(new Map<string, HTMLTextAreaElement>());
+  const pendingStepFocus = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const newStepId = pendingStepFocus.current;
+    if (!newStepId) return;
+    pendingStepFocus.current = null;
+    instructionInputs.current.get(newStepId)?.focus();
+  }, [instructions]);
   const [tags, setTags] = useState<string[]>(initialValues?.tags ?? []);
   const [videoUrl, setVideoUrl] = useState(initialValues?.videoUrl ?? '');
   const [imageUrl, setImageUrl] = useState(initialValues?.imageUrl ?? '');
@@ -135,10 +150,12 @@ export function RecipeForm({
 
   const videoEmbedUrl = youTubeEmbedUrl(videoUrl);
   const addIngredient = () => {
-    // Newest row first so the user can keep typing without scrolling.
+    const id = generateId();
+    // Newest row first, with its name field focused, so the user can type straight away.
+    pendingNameFocus.current = id;
     setIngredients([
       {
-        id: generateId(),
+        id,
         name: '',
         amount: 0,
         unit: '',
@@ -172,10 +189,13 @@ export function RecipeForm({
   };
 
   const addInstruction = () => {
+    const id = generateId();
+    // Focus the new step so the user can type it straight away.
+    pendingStepFocus.current = id;
     setInstructions([
       ...instructions,
       {
-        id: generateId(),
+        id,
         text: '',
       },
     ]);
@@ -567,6 +587,10 @@ export function RecipeForm({
                   renderInput={(params) => (
                     <TextField
                       {...params}
+                      inputRef={(input: HTMLInputElement | null) => {
+                        if (input) ingredientNameInputs.current.set(ingredient.id, input);
+                        else ingredientNameInputs.current.delete(ingredient.id);
+                      }}
                       label={t('add.ingredientName')}
                       placeholder={t('add.ingredientNamePlaceholder')}
                     />
@@ -659,6 +683,10 @@ export function RecipeForm({
                   multiline
                   rows={2}
                   value={instruction.text}
+                  inputRef={(input: HTMLTextAreaElement | null) => {
+                    if (input) instructionInputs.current.set(instruction.id, input);
+                    else instructionInputs.current.delete(instruction.id);
+                  }}
                   onChange={(e) => updateInstruction(instruction.id, e.target.value)}
                   placeholder={t('add.stepPlaceholder', { number: index + 1 })}
                 />

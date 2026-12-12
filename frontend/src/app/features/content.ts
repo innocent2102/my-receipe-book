@@ -20,6 +20,7 @@ const en: FeatureSection[] = [
     summary: 'Everything you cook, in one place.',
     items: [
       'Add recipes with a title, description, prep and cook time, servings, ingredients, step-by-step instructions and tags.',
+      'New ingredients appear at the top of the list with the cursor already in the name field, and new steps get the cursor too, so you can start typing straight away.',
       'Edit any recipe later, or delete it with a confirmation step so nothing disappears by accident.',
       'Tidy up quickly: tap “Select” on your recipe list, tick several recipes (or all that match your search) and delete them in one go.',
       'Browse your recipes as cards of one size — photos up front, with the time, servings and tags at a glance. Hover a shortened description to read it in full.',
@@ -84,7 +85,7 @@ const en: FeatureSection[] = [
     summary: 'From recipe to shop without retyping anything.',
     items: [
       'Send ingredients from a recipe straight to your list and pick only what you still need to buy.',
-      'Add your own items by hand, with the same ingredient suggestions.',
+      'Add your own items by hand, with the same ingredient suggestions — the cursor jumps back to the name field, so you can add one item after another.',
       'The same ingredient in the same unit is merged into one line with the amounts added up.',
       'Tick items off, mark or unmark everything at once, remove single items or clear everything you already bought.',
       'Items you still need stay at the top of the list, and what you already bought moves to a separate "Bought" section.',
@@ -195,6 +196,7 @@ const pl: FeatureSection[] = [
     summary: 'Wszystko, co gotujesz, w jednym miejscu.',
     items: [
       'Dodawaj przepisy z tytułem, opisem, czasem przygotowania i gotowania, liczbą porcji, składnikami, krokami oraz tagami.',
+      'Nowy składnik pojawia się na górze listy z kursorem w polu nazwy, a nowy krok też od razu dostaje kursor, więc możesz od razu pisać.',
       'Edytuj przepis w dowolnej chwili lub usuń go — z potwierdzeniem, żeby nic nie zniknęło przez przypadek.',
       'Szybkie porządki: kliknij „Zaznacz” na liście przepisów, zaznacz kilka przepisów (lub wszystkie pasujące do wyszukiwania) i usuń je za jednym razem.',
       'Przeglądaj przepisy jako karty jednego rozmiaru — ze zdjęciem na pierwszym planie oraz czasem, porcjami i tagami na pierwszy rzut oka. Najedź na skrócony opis, aby przeczytać go w całości.',
@@ -259,7 +261,7 @@ const pl: FeatureSection[] = [
     summary: 'Z przepisu do sklepu bez przepisywania.',
     items: [
       'Przenieś składniki z przepisu prosto na listę i wybierz tylko to, co musisz kupić.',
-      'Dodawaj własne pozycje ręcznie, z tymi samymi podpowiedziami składników.',
+      'Dodawaj własne pozycje ręcznie, z tymi samymi podpowiedziami składników — kursor wraca do pola nazwy, więc możesz dodawać produkty jeden po drugim.',
       'Ten sam składnik w tej samej jednostce jest łączony w jedną pozycję z zsumowaną ilością.',
       'Odhaczaj pozycje, zaznaczaj lub odznaczaj wszystkie naraz, usuwaj pojedyncze wpisy albo wyczyść to, co już kupione.',
       'Rzeczy do kupienia zostają na górze listy, a to, co już kupione, trafia do osobnej sekcji „Kupione”.',

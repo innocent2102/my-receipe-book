@@ -196,6 +196,38 @@ describe('RecipeForm', () => {
     ]);
   });
 
+  it('focuses the name of a newly added ingredient so it can be typed straight away', async () => {
+    const { user, onSubmit } = renderForm({
+      title: 'T',
+      ingredients: [{ name: 'salt', amount: 1, unit: 'g' }],
+      instructions: [],
+    });
+
+    await user.click(screen.getByRole('button', { name: tr('add.addIngredient') }));
+    expect(screen.getAllByRole('combobox', { name: tr('add.ingredientName') })[0]).toHaveFocus();
+    await user.keyboard('pepper');
+    await user.click(screen.getByRole('button', { name: tr('add.addIngredient') }));
+    expect(screen.getAllByRole('combobox', { name: tr('add.ingredientName') })[0]).toHaveFocus();
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(submittedValues(onSubmit).ingredients.map((ingredient) => ingredient.name)).toEqual([
+      '',
+      'pepper',
+      'salt',
+    ]);
+  });
+
+  it('focuses a newly added step so it can be typed straight away', async () => {
+    const { user, onSubmit } = renderForm({ title: 'T', ingredients: [], instructions: ['Boil'] });
+
+    await user.click(screen.getByRole('button', { name: tr('add.addStep') }));
+    expect(screen.getByPlaceholderText(tr('add.stepPlaceholder', { number: 2 }))).toHaveFocus();
+    await user.keyboard('Serve');
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(submittedValues(onSubmit).instructions).toEqual(['Boil', 'Serve']);
+  });
+
   it('prepends new ingredient rows, appends steps and removes rows', async () => {
     const { user, onSubmit } = renderForm({
       title: 'T',
