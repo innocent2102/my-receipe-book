@@ -25,6 +25,7 @@ import {
   ListItemIcon,
   ListItemText,
   Checkbox,
+  Chip,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -116,6 +117,7 @@ export default function RecipesPage() {
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [groceryTarget, setGroceryTarget] = useState<RecipeListItem | null>(null);
   const [plannerTarget, setPlannerTarget] = useState<RecipeListItem | null>(null);
   const [plannerNotice, setPlannerNotice] = useState<string | null>(null);
@@ -134,15 +136,30 @@ export default function RecipesPage() {
   const [sharedUrl, setSharedUrl] = useState<string | undefined>(undefined);
   const [shareNoLink, setShareNoLink] = useState(false);
 
-  /** All whitespace-separated terms must match, so extra words narrow the list. */
+  /**
+   * All whitespace-separated terms must match, so extra words narrow the list.
+   * A tag picked from a card additionally keeps only recipes carrying exactly that tag.
+   */
   const filteredRecipes = useMemo(() => {
     const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    if (terms.length === 0) return recipes;
+    const tag = tagFilter?.trim().toLowerCase();
+    if (terms.length === 0 && !tag) return recipes;
     return recipes.filter((recipe) => {
+      if (tag && !(recipe.tags ?? []).some((name) => name.trim().toLowerCase() === tag)) return false;
       const haystack = searchHaystack(recipe);
       return terms.every((term) => haystack.includes(term));
     });
-  }, [recipes, search]);
+  }, [recipes, search, tagFilter]);
+  const filtering = Boolean(search.trim() || tagFilter);
+
+  const clearFilters = () => {
+    setSearch('');
+    setTagFilter(null);
+  };
+
+  /** Clicking the active tag again removes the filter. */
+  const toggleTagFilter = (tag: string) =>
+    setTagFilter((current) => (current?.toLowerCase() === tag.toLowerCase() ? null : tag));
 
   /** Selected recipes that are still in the list, in list order. */
   const selectedRecipes = useMemo(
@@ -524,6 +541,15 @@ export default function RecipesPage() {
                 ) : null,
               }}
             />
+            {tagFilter ? (
+              <Chip
+                color="primary"
+                label={t('recipes.tagFilter.active', { tag: tagFilter })}
+                onDelete={() => setTagFilter(null)}
+                deleteIcon={<ClearIcon aria-label={t('recipes.tagFilter.clear')} />}
+                sx={{ mt: 1.5 }}
+              />
+            ) : null}
             <Stack
               direction="row"
               alignItems="center"
@@ -554,7 +580,7 @@ export default function RecipesPage() {
                     color: 'primary.main',
                   }}
                 >
-                  {search.trim()
+                  {filtering
                     ? tPlural('recipes.search.results', filteredRecipes.length)
                     : tPlural('recipes.collectionCount', recipes.length)}
                 </Typography>
@@ -614,9 +640,11 @@ export default function RecipesPage() {
               {t('recipes.search.noResults.title')}
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-              {t('recipes.search.noResults.body', { query: search.trim() })}
+              {t('recipes.search.noResults.body', {
+                query: [search.trim(), tagFilter ? `#${tagFilter}` : ''].filter(Boolean).join(' '),
+              })}
             </Typography>
-            <Button variant="outlined" startIcon={<ClearIcon />} onClick={() => setSearch('')}>
+            <Button variant="outlined" startIcon={<ClearIcon />} onClick={clearFilters}>
               {t('recipes.search.clear')}
             </Button>
           </Paper>
@@ -627,6 +655,7 @@ export default function RecipesPage() {
             onToggleSelect={selecting ? toggleSelected : undefined}
             selectedIds={selectedIds}
             onAddImage={userId ? setImageTarget : undefined}
+            onTagClick={toggleTagFilter}
             renderActions={(recipe) => (
               <>
                 <IconButton

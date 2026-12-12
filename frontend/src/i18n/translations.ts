@@ -51,6 +51,9 @@ const en = {
   'recipes.search.results.other': '{count} recipes found',
   'recipes.search.noResults.title': 'No matching recipes',
   'recipes.search.noResults.body': 'No recipes match “{query}”. Try a different search term.',
+  'recipes.tagFilter.showAria': 'Show recipes tagged “{tag}”',
+  'recipes.tagFilter.active': 'Tag: {tag}',
+  'recipes.tagFilter.clear': 'Remove tag filter',
   'recipes.empty.title': 'No recipes yet',
   'recipes.empty.body':
     'Start building your recipe collection by adding your first recipe, or import a previously exported file.',
@@ -531,6 +534,9 @@ const pl: Record<TranslationKey, string> = {
   'recipes.search.noResults.title': 'Brak pasujących przepisów',
   'recipes.search.noResults.body':
     'Żaden przepis nie pasuje do „{query}”. Spróbuj innej frazy.',
+  'recipes.tagFilter.showAria': 'Pokaż przepisy z tagiem „{tag}”',
+  'recipes.tagFilter.active': 'Tag: {tag}',
+  'recipes.tagFilter.clear': 'Usuń filtr tagu',
   'recipes.empty.title': 'Nie masz jeszcze przepisów',
   'recipes.empty.body':
     'Zacznij budować swoją kolekcję — dodaj pierwszy przepis lub zaimportuj wcześniej wyeksportowany plik.',

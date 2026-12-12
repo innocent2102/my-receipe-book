@@ -37,6 +37,7 @@ const en: FeatureSection[] = [
       'Search by title, description, ingredient or tag.',
       'Type several words to narrow the results — every word has to match.',
       'See how many recipes matched and clear the search with one click.',
+      'Click a tag on a recipe card to see only recipes with that tag. Click it again, or remove the tag chip under the search box, to show all recipes again.',
     ],
   },
   {
@@ -209,6 +210,7 @@ const pl: FeatureSection[] = [
       'Szukaj po tytule, opisie, składniku lub tagu.',
       'Wpisz kilka słów, aby zawęzić wyniki — każde słowo musi pasować.',
       'Zobacz, ile przepisów pasuje, i wyczyść wyszukiwanie jednym kliknięciem.',
+      'Kliknij tag na karcie przepisu, aby zobaczyć tylko przepisy z tym tagiem. Kliknij go ponownie lub usuń znacznik tagu pod polem wyszukiwania, aby znów zobaczyć wszystkie przepisy.',
     ],
   },
   {

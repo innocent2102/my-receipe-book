@@ -152,6 +152,39 @@ describe('RecipesPage', () => {
       expect(screen.getByRole('searchbox')).toHaveValue('');
       expect(screen.getByRole('heading', { name: 'Pancakes' })).toBeInTheDocument();
     });
+
+    it('filters by a tag clicked on a card, together with the search', async () => {
+      const { user } = setup();
+      await loadedTitle();
+      const tagChip = () => screen.getByRole('button', { name: tr('recipes.tagFilter.showAria', { tag: 'sweet' }) });
+
+      await user.click(tagChip());
+      expect(router.push).not.toHaveBeenCalled();
+      expect(screen.getByText(tr('recipes.tagFilter.active', { tag: 'sweet' }))).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Pancakes' })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Tomato soup' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Plain water' })).not.toBeInTheDocument();
+      expect(screen.getByText(tr('recipes.search.results.one', { count: 1 }))).toBeInTheDocument();
+
+      // Clicking the active tag again removes the filter.
+      await user.click(tagChip());
+      expect(screen.queryByText(tr('recipes.tagFilter.active', { tag: 'sweet' }))).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Plain water' })).toBeInTheDocument();
+
+      await user.click(tagChip());
+      await user.type(screen.getByRole('searchbox'), 'tomato');
+      expect(screen.getByText(tr('recipes.search.noResults.body', { query: 'tomato #sweet' }))).toBeInTheDocument();
+      const clearButtons = screen.getAllByRole('button', { name: tr('recipes.search.clear') });
+      await user.click(clearButtons[clearButtons.length - 1]);
+      expect(screen.getByRole('searchbox')).toHaveValue('');
+      expect(screen.getByRole('heading', { name: 'Tomato soup' })).toBeInTheDocument();
+      expect(screen.queryByText(tr('recipes.tagFilter.active', { tag: 'sweet' }))).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: tr('recipes.tagFilter.showAria', { tag: 'dinner' }) }));
+      expect(screen.queryByRole('heading', { name: 'Pancakes' })).not.toBeInTheDocument();
+      await user.click(screen.getByLabelText(tr('recipes.tagFilter.clear')));
+      expect(screen.getByRole('heading', { name: 'Pancakes' })).toBeInTheDocument();
+    });
   });
 
   describe('deleting', () => {

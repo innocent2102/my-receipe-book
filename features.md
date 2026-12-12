@@ -73,6 +73,10 @@ implementation so the list is easy to keep up to date.
 - **Search** across title, description, ingredient names and tags. Multiple words narrow the
   results (all terms must match), with a live result count, a clear button and a dedicated
   "no matching recipes" state.
+- **Tag filter**: clicking a tag chip on a recipe card keeps only recipes with exactly that tag
+  (case-insensitive), combined with the search. The active tag shows as a removable chip under
+  the search box; clicking the tag again also clears it. Tags are plain labels in selection mode
+  (`frontend/src/components/RecipeCards.tsx` `onTagClick`, `frontend/src/app/recipes/page.tsx`).
 - **Recipe detail view** with a hero photo, stat tiles (prep, cook, total time), large
   "Add to shopping list" and "Plan meal" buttons, and share / edit / export / download PDF / print in the header
   (`frontend/src/app/recipes/[id]/page.tsx`, `frontend/src/components/RecipeView.tsx`). Sections

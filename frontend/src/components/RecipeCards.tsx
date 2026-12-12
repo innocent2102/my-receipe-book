@@ -55,6 +55,19 @@ export const addPhotoButtonSx = {
   '&:hover': { boxShadow: 'none' },
 } as const;
 
+/** Frosted dark chips laid over the cover photo (tags, servings). */
+const overlayChipsSx = {
+  '& .MuiChip-root': { backdropFilter: 'blur(8px)' },
+  '& .MuiChip-root:not(.MuiChip-colorWarning)': {
+    bgcolor: 'rgba(18, 20, 23, 0.7)',
+    color: '#f9fafb',
+    '& .MuiChip-icon': { color: '#f9fafb' },
+  },
+  '& .MuiChip-clickable:hover, & .MuiChip-clickable.Mui-focusVisible': {
+    bgcolor: 'rgba(18, 20, 23, 0.9)',
+  },
+} as const;
+
 type Props = {
   recipes: RecipeSummary[];
   onOpen: (recipe: RecipeSummary) => void;
@@ -64,10 +77,20 @@ type Props = {
   selectedIds?: ReadonlySet<string>;
   /** When set, cards without a photo offer a quick "Add photo" button. */
   onAddImage?: (recipe: RecipeSummary) => void;
+  /** When set, the tag chips on a card are buttons that filter the list by that tag. */
+  onTagClick?: (tag: string) => void;
 };
 
 /** Shared recipe card grid, used by the recipe list. */
-export function RecipeCards({ recipes, onOpen, renderActions, onToggleSelect, selectedIds, onAddImage }: Props) {
+export function RecipeCards({
+  recipes,
+  onOpen,
+  renderActions,
+  onToggleSelect,
+  selectedIds,
+  onAddImage,
+  onTagClick,
+}: Props) {
   return (
     <Box
       sx={{
@@ -86,6 +109,7 @@ export function RecipeCards({ recipes, onOpen, renderActions, onToggleSelect, se
           onOpen={() => onOpen(recipe)}
           actions={onToggleSelect ? null : renderActions(recipe)}
           onAddImage={onToggleSelect || !onAddImage ? undefined : () => onAddImage(recipe)}
+          onTagClick={onToggleSelect ? undefined : onTagClick}
           selection={
             onToggleSelect
               ? { selected: selectedIds?.has(recipe.id) ?? false, onToggle: () => onToggleSelect(recipe) }
@@ -103,11 +127,13 @@ function RecipeCard({
   actions,
   selection,
   onAddImage,
+  onTagClick,
 }: {
   recipe: RecipeSummary;
   onOpen: () => void;
   actions: ReactNode;
   onAddImage?: () => void;
+  onTagClick?: (tag: string) => void;
   selection?: { selected: boolean; onToggle: () => void };
 }) {
   const { t } = useTranslation();
@@ -231,21 +257,11 @@ function RecipeCard({
                   : undefined,
                 display: 'flex',
                 flexDirection: 'column',
-                justifyContent: 'space-between',
+                justifyContent: 'flex-end',
                 p: 1.25,
-                '& .MuiChip-root': { backdropFilter: 'blur(8px)' },
-                '& .MuiChip-root:not(.MuiChip-colorWarning)': {
-                  bgcolor: 'rgba(18, 20, 23, 0.7)',
-                  color: '#f9fafb',
-                  '& .MuiChip-icon': { color: '#f9fafb' },
-                },
+                ...overlayChipsSx,
               }}
             >
-              <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap">
-                {tags.slice(0, 3).map((tag) => (
-                  <Chip key={tag} size="small" label={tag} />
-                ))}
-              </Stack>
               <Stack direction="row" spacing={0.75}>
                 {metaBadges}
               </Stack>
@@ -273,6 +289,40 @@ function RecipeCard({
           </Box>
         </Box>
       </ButtonBase>
+
+      {tags.length > 0 ? (
+        // A sibling of the card button so the tag chips can be buttons themselves.
+        <Stack
+          direction="row"
+          spacing={0.75}
+          useFlexGap
+          flexWrap="wrap"
+          sx={{
+            position: 'absolute',
+            top: 12,
+            left: 12,
+            right: 12,
+            p: 1.25,
+            pointerEvents: 'none',
+            ...overlayChipsSx,
+          }}
+        >
+          {tags.slice(0, 3).map((tag) =>
+            onTagClick ? (
+              <Chip
+                key={tag}
+                size="small"
+                label={tag}
+                onClick={() => onTagClick(tag)}
+                aria-label={t('recipes.tagFilter.showAria', { tag })}
+                sx={{ pointerEvents: 'auto' }}
+              />
+            ) : (
+              <Chip key={tag} size="small" label={tag} />
+            )
+          )}
+        </Stack>
+      ) : null}
 
       {onAddImage && !hasImage ? (
         // A sibling of the card button (buttons cannot be nested), laid over the placeholder.
