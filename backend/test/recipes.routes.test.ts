@@ -407,6 +407,105 @@ describe('POST /api/recipes/bulk-delete', () => {
   });
 });
 
+describe('serve with links', () => {
+  it('stores links to own recipes and external pages and returns them with current titles', async () => {
+    const salad = await createRecipe(api, USER_A, { title: 'Salad' });
+    const res = await api
+      .post('/api/recipes')
+      .set(asUser(USER_A))
+      .send(
+        recipeInput({
+          title: 'Steak',
+          servedWith: [
+            { recipeId: salad.id, title: 'stale title' },
+            { url: 'https://example.com/fries', title: '  Fries  ' },
+            { url: 'https://example.com/sauce' },
+            { recipeId: salad.id },
+            { url: 'javascript:alert(1)', title: 'bad' },
+            'junk',
+          ],
+        })
+      );
+
+    expect(res.status).toBe(201);
+    expect(res.body.data.servedWith).toEqual([
+      { recipeId: salad.id, title: 'Salad' },
+      { url: 'https://example.com/fries', title: 'Fries' },
+      { url: 'https://example.com/sauce', title: 'https://example.com/sauce' },
+    ]);
+
+    await api.put(`/api/recipes/${salad.id}`).set(asUser(USER_A)).send(recipeInput({ title: 'Green salad' }));
+    const list = (await api.get('/api/recipes').set(asUser(USER_A))).body.data;
+    expect(list.find((r: any) => r.id === res.body.data.id).servedWith[0]).toEqual({
+      recipeId: salad.id,
+      title: 'Green salad',
+    });
+  });
+
+  it("drops links to another user's recipes, unknown ids and the recipe itself", async () => {
+    const foreign = await createRecipe(api, USER_B, { title: 'Secret' });
+    const own = await createRecipe(api, USER_A, { title: 'Steak' });
+
+    const res = await api
+      .put(`/api/recipes/${own.id}`)
+      .set(asUser(USER_A))
+      .send(recipeInput({ title: 'Steak', servedWith: [{ recipeId: foreign.id }, { recipeId: 'missing' }, { recipeId: own.id }] }));
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.servedWith).toBeUndefined();
+    expect(db().prepare('SELECT served_with FROM recipes WHERE id = ?').get(own.id)).toEqual({ served_with: null });
+  });
+
+  it('hides a linked recipe once it is deleted', async () => {
+    const salad = await createRecipe(api, USER_A, { title: 'Salad' });
+    const steak = await createRecipe(api, USER_A, { title: 'Steak', servedWith: [{ recipeId: salad.id }] });
+    await api.delete(`/api/recipes/${salad.id}`).set(asUser(USER_A));
+
+    const res = await api.get(`/api/recipes/${steak.id}`).set(asUser(USER_A));
+    expect(res.body.data.servedWith).toBeUndefined();
+  });
+
+  it('resolves links by title within an imported file before existing recipes', async () => {
+    const existingSalad = await createRecipe(api, USER_A, { title: 'Salad' });
+    await createRecipe(api, USER_A, { title: 'Bread' });
+
+    const res = await api
+      .post('/api/recipes/import')
+      .set(asUser(USER_A))
+      .send({
+        recipes: [
+          recipeInput({
+            title: 'Steak',
+            servedWith: [{ recipe: 'salad' }, { recipe: 'Bread' }, { recipe: 'Unknown' }, { url: 'https://example.com/a', title: 'A' }],
+          }),
+          recipeInput({ title: 'Salad' }),
+        ],
+      });
+
+    expect(res.status).toBe(201);
+    const list = (await api.get('/api/recipes').set(asUser(USER_A))).body.data;
+    const steak = list.find((r: any) => r.title === 'Steak');
+    const importedSalad = list.find((r: any) => r.title === 'Salad' && r.id !== existingSalad.id);
+    const bread = list.find((r: any) => r.title === 'Bread');
+    expect(steak.servedWith).toEqual([
+      { recipeId: importedSalad.id, title: 'Salad' },
+      { recipeId: bread.id, title: 'Bread' },
+      { url: 'https://example.com/a', title: 'A' },
+    ]);
+  });
+
+  it('keeps only external links when a shared recipe is copied to another user', async () => {
+    const salad = await createRecipe(api, USER_A, { title: 'Salad' });
+    const steak = await createRecipe(api, USER_A, {
+      title: 'Steak',
+      servedWith: [{ recipeId: salad.id }, { url: 'https://example.com/a', title: 'A' }],
+    });
+
+    const copyId = createRecipeForUser(db(), USER_B, loadRecipeDetail(db(), steak.id) as any);
+    expect(loadRecipeDetail(db(), copyId!)?.servedWith).toEqual([{ url: 'https://example.com/a', title: 'A' }]);
+  });
+});
+
 describe('POST /api/recipes/import', () => {
   it('imports the export envelope and counts skipped entries', async () => {
     const res = await api

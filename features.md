@@ -98,6 +98,19 @@ implementation so the list is easy to keep up to date.
   another recipe; it also works on shared links.
 - **Add a recipe** — title, description, prep/cook time, servings, ingredients, step-by-step
   instructions, tags and an optional video link (`frontend/src/app/recipes/add/page.tsx`).
+- **Serve with** — a recipe can recommend side dishes: links to other recipes in your collection
+  (picked from an autocomplete of your recipes, `useLinkableRecipes` in
+  `frontend/src/lib/useLocalUser.ts`) and/or external web pages with an optional name. Links are
+  one-way and shown in a "Serve with" section on the recipe page; recipe links open the linked
+  recipe, web links open in a new tab (`frontend/src/components/RecipeForm.tsx`,
+  `frontend/src/components/RecipeView.tsx`). Stored as JSON in `recipes.served_with`
+  (`backend/src/routes/recipes.ts` `normalizeServedWith`/`resolveServedWith`/`presentServedWith`):
+  up to 20 links, only http(s) URLs, and only recipes owned by the same user (never the recipe
+  itself). Linked recipe titles are looked up when reading, so renamed recipes show their new name
+  and deleted ones disappear. Shared links show linked recipes as plain text and a share copy keeps
+  only the web links. Recipes saved offline that link to a not-yet-synced recipe are queued and the
+  local id is swapped for the server id on sync (`withSyncedLinks` in `frontend/src/lib/recipeSync.ts`).
+  The PDF/print views and website import don't include these links.
 - **Edit a recipe** — the same form pre-filled with the current values
   (`frontend/src/app/recipes/[id]/edit/page.tsx`, shared `frontend/src/components/RecipeForm.tsx`).
   Adding, editing and deleting also work offline and sync later (see *Offline support*).
@@ -221,7 +234,9 @@ implementation so the list is easy to keep up to date.
 - **Export all recipes** to a portable JSON file with a date-stamped filename
   (`frontend/src/lib/recipeExport.ts`).
 - **Portable format** — ids, ownership and timestamps are stripped so a file can be imported
-  into any account.
+  into any account. "Serve with" links to other recipes are written by title (`{ "recipe": "Fries" }`);
+  on import they are matched to recipes in the same file first, then to your existing recipes
+  (case-insensitive), and dropped if nothing matches.
 - **Import from file** with validation: invalid JSON is reported, recipes without a title are
   skipped and counted, and up to 500 recipes can be imported at once. The import is
   all-or-nothing inside a single transaction.

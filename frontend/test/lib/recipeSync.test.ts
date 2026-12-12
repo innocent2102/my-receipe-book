@@ -257,6 +257,34 @@ describe('recipeSync', () => {
       expect(await ops()).toEqual([{ kind: 'create', recipeId: local.id }]);
     });
 
+    it('queues a recipe linking to one not on the server yet and sends it with the server id', async () => {
+      setOnline(false);
+      const fries = await saveRecipe('u1', values('Fries'));
+      vi.restoreAllMocks();
+      const steak: RecipeValues = {
+        ...values('Steak'),
+        servedWith: [
+          { recipeId: fries.recipe.id, title: 'Fries' },
+          { url: 'https://example.com/sauce', title: 'Sauce' },
+        ],
+      };
+      const fetchMock = stubFetch((_url, init) => {
+        const body = JSON.parse(String(init.body)) as RecipeValues;
+        return ok(server(body.title === 'Fries' ? 'r9' : 'r10', body.title), 201);
+      });
+
+      const result = await saveRecipe('u1', steak);
+      await flushOutbox('u1');
+
+      expect(result.queued).toBe(true);
+      const posts = fetchCalls(fetchMock, 'POST', '/api/recipes');
+      expect(posts.map((call) => (call.body as RecipeValues).title)).toEqual(['Fries', 'Steak']);
+      expect((posts[1].body as RecipeValues).servedWith).toEqual([
+        { recipeId: 'r9', title: 'Fries' },
+        { url: 'https://example.com/sauce', title: 'Sauce' },
+      ]);
+    });
+
     it('throws server rejections to the caller', async () => {
       stubFetch(() => jsonResponse({ success: false, error: 'Title is required' }, 400));
       await expect(saveRecipe('u1', values(''))).rejects.toMatchObject({

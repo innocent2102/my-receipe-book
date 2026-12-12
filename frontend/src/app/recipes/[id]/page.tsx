@@ -305,6 +305,7 @@ export default function RecipeDetailPage() {
           <RecipeView
             recipe={recipe}
             onAddImage={() => setImageOpen(true)}
+            recipeHref={(id) => `/recipes/${encodeURIComponent(id)}`}
             actions={
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
                 <Button

@@ -63,6 +63,22 @@ describe('toExportRecipe', () => {
   it('defaults missing ingredient and instruction lists to empty arrays', () => {
     expect(toExportRecipe({ title: 'x' })).toEqual({ title: 'x', ingredients: [], instructions: [] });
   });
+
+  it('exports recipe links by title and keeps web links with their name', () => {
+    const result = toExportRecipe({
+      title: 'Steak',
+      servedWith: [
+        { recipeId: 'r2', title: 'Fries' },
+        { url: 'https://example.com/sauce', title: 'Pepper sauce' },
+        { url: 'https://example.com/wine', title: 'https://example.com/wine' },
+      ],
+    });
+    expect(result.servedWith).toEqual([
+      { recipe: 'Fries' },
+      { url: 'https://example.com/sauce', title: 'Pepper sauce' },
+      { url: 'https://example.com/wine' },
+    ]);
+  });
 });
 
 describe('buildExportFile', () => {

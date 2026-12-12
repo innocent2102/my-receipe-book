@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { isOnlineNow, useOnline } from './useOnline';
-import { countPending, subscribeLocalChanges } from './localDb';
+import { countPending, getLocalRecipes, subscribeLocalChanges } from './localDb';
 import { useSessionRevalidating } from './sessionRevalidation';
 
 const LAST_USER_KEY = 'recipe-book.lastUserId';
@@ -91,4 +91,35 @@ export function usePendingRecipeChanges(userId: string | null): number {
   }, [userId]);
 
   return pending;
+}
+
+/** The user's recipes on this device as `{ id, title }`, alphabetically, for pickers. */
+export function useLinkableRecipes(userId: string | null): { id: string; title: string }[] {
+  const [recipes, setRecipes] = useState<{ id: string; title: string }[]>([]);
+
+  useEffect(() => {
+    if (!userId) {
+      setRecipes([]);
+      return undefined;
+    }
+    let active = true;
+    const update = () => {
+      void getLocalRecipes(userId).then((list) => {
+        if (!active) return;
+        setRecipes(
+          list
+            .map(({ id, title }) => ({ id, title }))
+            .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))
+        );
+      });
+    };
+    update();
+    const unsubscribe = subscribeLocalChanges(update);
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [userId]);
+
+  return recipes;
 }

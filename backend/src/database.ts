@@ -85,6 +85,10 @@ export async function initDatabase() {
     if (!recipeColumns.some((c) => c.name === 'image_url')) {
       db.exec(`ALTER TABLE recipes ADD COLUMN image_url TEXT`);
     }
+    // JSON list of "serve with" links: other recipes of the same user or external pages.
+    if (!recipeColumns.some((c) => c.name === 'served_with')) {
+      db.exec(`ALTER TABLE recipes ADD COLUMN served_with TEXT`);
+    }
 
     // Create ingredients table
     db.exec(`

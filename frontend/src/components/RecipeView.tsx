@@ -11,6 +11,10 @@ import ScheduleIcon from '@mui/icons-material/Schedule';
 import LocalFireDepartmentIcon from '@mui/icons-material/LocalFireDepartmentOutlined';
 import TimerIcon from '@mui/icons-material/TimerOutlined';
 import RestaurantIcon from '@mui/icons-material/RestaurantOutlined';
+import RestaurantMenuIcon from '@mui/icons-material/RestaurantMenu';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import NextLink from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import { youTubeEmbedUrl } from '../lib/youtube';
 import { recipeCoverUrl } from '../lib/recipeImage';
@@ -37,6 +41,7 @@ export type RecipeViewData = {
   videoUrl?: string;
   sourceUrl?: string;
   imageUrl?: string;
+  servedWith?: ({ recipeId: string; title: string } | { url: string; title: string })[];
 };
 
 const sectionTitleSx = { fontWeight: 700, mb: 0.5 } as const;
@@ -44,16 +49,20 @@ const sectionTitleSx = { fontWeight: 700, mb: 0.5 } as const;
 /**
  * Recipe body shared by the detail page and public share links. Ticking off
  * ingredients and steps is a cooking aid only, kept in local state. `onAddImage` (owner
- * only) turns the missing photo into a quick "Add photo" prompt.
+ * only) turns the missing photo into a quick "Add photo" prompt. `recipeHref` makes
+ * "serve with" recipes clickable; share links leave it out, as the viewer cannot open
+ * the owner's other recipes.
  */
 export function RecipeView({
   recipe,
   actions,
   onAddImage,
+  recipeHref,
 }: {
   recipe: RecipeViewData;
   actions?: ReactNode;
   onAddImage?: () => void;
+  recipeHref?: (id: string) => string;
 }) {
   const { locale, t, tPlural } = useTranslation();
   const [readyIngredients, setReadyIngredients] = useState<Set<number>>(new Set());
@@ -97,6 +106,7 @@ export function RecipeView({
   const videoEmbedUrl = recipe.videoUrl ? youTubeEmbedUrl(recipe.videoUrl) : null;
   const coverUrl = recipeCoverUrl(recipe);
   const hasImage = coverUrl !== undefined;
+  const servedWith = recipe.servedWith ?? [];
 
   const stats = [
     recipe.prepTime != null
@@ -400,6 +410,63 @@ export function RecipeView({
               );
             })}
           </Stack>
+        </Box>
+      ) : null}
+
+      {servedWith.length > 0 ? (
+        <Box>
+          <Typography variant="h6" component="h2" sx={{ ...sectionTitleSx, mb: 1.5 }}>
+            {t('detail.servedWith')}
+          </Typography>
+          <Paper component="ul" sx={{ overflow: 'hidden', p: 0, m: 0, listStyle: 'none' }}>
+            {servedWith.map((link, index) => {
+              const external = 'url' in link;
+              const href = external ? link.url : recipeHref?.(link.recipeId);
+              const rowSx = {
+                display: 'flex',
+                alignItems: 'center',
+                gap: 1.5,
+                px: 2,
+                py: 1.5,
+                color: 'text.primary',
+                textDecoration: 'none',
+              } as const;
+              const content = (
+                <>
+                  {external ? (
+                    <OpenInNewIcon color="primary" />
+                  ) : (
+                    <RestaurantMenuIcon color="primary" />
+                  )}
+                  <Typography sx={{ flex: 1, minWidth: 0, fontWeight: 500, overflowWrap: 'anywhere' }}>
+                    {link.title}
+                  </Typography>
+                  {href && !external ? <ChevronRightIcon sx={{ color: 'text.disabled' }} /> : null}
+                </>
+              );
+              return (
+                <Box
+                  component="li"
+                  key={external ? `url:${link.url}` : `recipe:${link.recipeId}`}
+                  sx={{ borderTop: index === 0 ? 0 : 1, borderColor: 'divider' }}
+                >
+                  {href ? (
+                    <Link
+                      {...(external
+                        ? { href, target: '_blank', rel: 'noopener noreferrer nofollow' }
+                        : { component: NextLink, href })}
+                      underline="none"
+                      sx={{ ...rowSx, '&:hover': { bgcolor: 'action.hover' } }}
+                    >
+                      {content}
+                    </Link>
+                  ) : (
+                    <Box sx={rowSx}>{content}</Box>
+                  )}
+                </Box>
+              );
+            })}
+          </Paper>
         </Box>
       ) : null}
 

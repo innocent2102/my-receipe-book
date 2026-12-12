@@ -59,6 +59,7 @@ export type RecipeRow = {
   video_url: string | null;
   source_url: string | null;
   image_url: string | null;
+  served_with?: string | null;
   user_id: string | null;
   created_at: string;
   updated_at: string;
@@ -101,7 +102,141 @@ export type RecipeInput = {
   videoUrl?: unknown;
   sourceUrl?: unknown;
   imageUrl?: unknown;
+  servedWith?: unknown;
 };
+
+const MAX_SERVED_WITH = 20;
+const MAX_LINK_TITLE = 200;
+
+/** A stored "serve with" entry: another recipe of the same user, or an external page. */
+type StoredServedWith = { recipeId: string } | { url: string; title: string };
+/**
+ * A "serve with" entry before ownership is checked. `recipeTitle` points at a recipe by
+ * its title, which is how exported files refer to each other (ids differ per install).
+ */
+type ServedWithInput = StoredServedWith | { recipeTitle: string };
+
+/** The API shape: recipe links carry the linked recipe's current title. */
+export type ServedWithLink = { recipeId: string; title: string } | { url: string; title: string };
+
+function normalizeServedWith(value: unknown): ServedWithInput[] {
+  if (!Array.isArray(value)) return [];
+  const links: ServedWithInput[] = [];
+  for (const item of value) {
+    if (links.length >= MAX_SERVED_WITH) break;
+    if (typeof item !== 'object' || item === null) continue;
+    const { recipeId, recipe, url, title } = item as Record<string, unknown>;
+    if (typeof recipeId === 'string' && recipeId.trim() !== '') {
+      links.push({ recipeId: recipeId.trim() });
+    } else if (typeof recipe === 'string' && recipe.trim() !== '') {
+      links.push({ recipeTitle: recipe.trim() });
+    } else {
+      const address = normalizeSourceUrl(url);
+      if (!address) continue;
+      const label = typeof title === 'string' ? title.trim().slice(0, MAX_LINK_TITLE) : '';
+      links.push({ url: address, title: label || address });
+    }
+  }
+  return links;
+}
+
+/**
+ * Keeps only links the user may follow: recipes they own (never the recipe itself) and
+ * external pages, without duplicates. `batch` resolves titles among recipes imported
+ * together before falling back to the user's existing recipes.
+ */
+function resolveServedWith(
+  db: Database,
+  userId: string,
+  selfId: string,
+  links: ServedWithInput[],
+  batch?: Map<string, string>
+): string | null {
+  const byTitle = db.prepare(
+    `SELECT id FROM recipes
+     WHERE title = ? COLLATE NOCASE
+       AND (user_id = ? OR user_id IS NULL OR user_id = '')
+     ORDER BY updated_at DESC
+     LIMIT 1`
+  );
+  const stored: StoredServedWith[] = [];
+  const seen = new Set<string>();
+  for (const link of links) {
+    let entry: StoredServedWith | null = null;
+    if ('url' in link) {
+      entry = link;
+    } else {
+      const id =
+        'recipeId' in link
+          ? findOwnedRecipeId(db, link.recipeId, userId)
+          : batch?.get(link.recipeTitle.toLowerCase()) ??
+            (byTitle.get(link.recipeTitle, userId) as { id: string } | undefined)?.id ??
+            null;
+      if (id && id !== selfId) entry = { recipeId: id };
+    }
+    if (!entry) continue;
+    const key = 'url' in entry ? `url:${entry.url}` : `recipe:${entry.recipeId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    stored.push(entry);
+  }
+  return stored.length > 0 ? JSON.stringify(stored) : null;
+}
+
+function parseServedWith(value: string | null | undefined): StoredServedWith[] {
+  if (!value) return [];
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return Array.isArray(parsed) ? (parsed as StoredServedWith[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Turns the stored links of each row into the API shape. Linked recipes are looked up
+ * fresh so renamed recipes show their new title and deleted ones simply drop out; only
+ * recipes of the same owner are ever revealed.
+ */
+function presentServedWith(
+  db: Database,
+  rows: Pick<RecipeRow, 'id' | 'user_id' | 'served_with'>[]
+): Map<string, ServedWithLink[]> {
+  const storedByRow = new Map(rows.map((row) => [row.id, parseServedWith(row.served_with)]));
+  const linkedIds = [
+    ...new Set(
+      [...storedByRow.values()].flatMap((links) =>
+        links.flatMap((link) => ('recipeId' in link && typeof link.recipeId === 'string' ? [link.recipeId] : []))
+      )
+    ),
+  ];
+  const linked = new Map<string, { title: string; user_id: string | null }>();
+  if (linkedIds.length > 0) {
+    const placeholders = linkedIds.map(() => '?').join(',');
+    const linkedRows = db
+      .prepare(`SELECT id, title, user_id FROM recipes WHERE id IN (${placeholders})`)
+      .all(...linkedIds) as { id: string; title: string; user_id: string | null }[];
+    for (const row of linkedRows) linked.set(row.id, row);
+  }
+
+  const sameOwner = (a: string | null, b: string | null) => !a || !b || a === b;
+  const result = new Map<string, ServedWithLink[]>();
+  for (const row of rows) {
+    const links: ServedWithLink[] = [];
+    for (const link of storedByRow.get(row.id) ?? []) {
+      if ('recipeId' in link) {
+        const target = linked.get(link.recipeId);
+        if (target && sameOwner(target.user_id, row.user_id)) {
+          links.push({ recipeId: link.recipeId, title: target.title });
+        }
+      } else if (typeof link.url === 'string') {
+        links.push({ url: link.url, title: link.title || link.url });
+      }
+    }
+    result.set(row.id, links);
+  }
+  return result;
+}
 
 type NormalizedRecipe = {
   title: string;
@@ -117,6 +252,7 @@ type NormalizedRecipe = {
   imageUrl: string | null;
   ingredients: { name: string; amount: number; unit: string }[];
   instructions: string[];
+  servedWith: ServedWithInput[];
 };
 
 /** Accepts only YouTube links so the detail page can safely embed them. */
@@ -227,14 +363,15 @@ function normalizeRecipeInput(raw: RecipeInput): NormalizedRecipe | null {
     imageUrl: normalizeImageUrl(raw.imageUrl),
     ingredients,
     instructions,
+    servedWith: normalizeServedWith(raw.servedWith),
   };
 }
 
 function recipeInsertStatements(db: Database) {
   return {
     recipe: db.prepare(`
-      INSERT INTO recipes (id, title, description, prep_time, cook_time, servings, tags, video_url, source_url, image_url, user_id, created_at, updated_at)
-      VALUES (@id, @title, @description, @prep_time, @cook_time, @servings, @tags, @video_url, @source_url, @image_url, @user_id, @created_at, @updated_at)
+      INSERT INTO recipes (id, title, description, prep_time, cook_time, servings, tags, video_url, source_url, image_url, served_with, user_id, created_at, updated_at)
+      VALUES (@id, @title, @description, @prep_time, @cook_time, @servings, @tags, @video_url, @source_url, @image_url, @served_with, @user_id, @created_at, @updated_at)
     `),
     ingredient: db.prepare(`
       INSERT INTO ingredients (id, recipe_id, name, amount, unit, position)
@@ -283,6 +420,7 @@ function insertRecipe(
     video_url: recipe.videoUrl,
     source_url: recipe.sourceUrl,
     image_url: recipe.imageUrl,
+    served_with: resolveServedWith(db, userId, recipeId, recipe.servedWith),
     user_id: userId,
     created_at: now,
     updated_at: now,
@@ -324,6 +462,7 @@ function updateRecipe(
          video_url = @video_url,
          source_url = @source_url,
          image_url = @image_url,
+         served_with = @served_with,
          user_id = @user_id,
          updated_at = @updated_at
      WHERE id = @id`
@@ -338,6 +477,7 @@ function updateRecipe(
     video_url: recipe.videoUrl,
     source_url: recipe.sourceUrl,
     image_url: recipe.imageUrl,
+    served_with: resolveServedWith(db, userId, recipeId, recipe.servedWith),
     // Claims ownership of legacy rows that had no user_id.
     user_id: userId,
     updated_at: new Date().toISOString(),
@@ -393,9 +533,14 @@ export function loadRecipeDetail(db: Database, recipeId: string) {
     videoUrl: row.video_url ?? undefined,
     sourceUrl: row.source_url ?? undefined,
     imageUrl: row.image_url ?? undefined,
+    servedWith: optionalList(presentServedWith(db, [row]).get(row.id)),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+function optionalList<T>(list: T[] | undefined): T[] | undefined {
+  return list && list.length > 0 ? list : undefined;
 }
 
 /** Returns the recipe id if it exists and the user may modify it, otherwise null. */
@@ -462,6 +607,8 @@ export function toRecipeSummaries(db: Database, recipes: RecipeRow[]) {
     instructionsByRecipe.set(row.recipe_id, list);
   }
 
+  const servedWithByRecipe = presentServedWith(db, recipes);
+
   const data = recipes.map((r) => {
     const ings = ingredientsByRecipe.get(r.id) ?? [];
     const insts = instructionsByRecipe.get(r.id) ?? [];
@@ -483,6 +630,7 @@ export function toRecipeSummaries(db: Database, recipes: RecipeRow[]) {
       videoUrl: r.video_url ?? undefined,
       sourceUrl: r.source_url ?? undefined,
       imageUrl: r.image_url ?? undefined,
+      servedWith: optionalList(servedWithByRecipe.get(r.id)),
       createdAt: r.created_at,
       updatedAt: r.updated_at,
     };
@@ -815,8 +963,21 @@ router.post('/import', (req, res) => {
   try {
     // All-or-nothing: a partially applied import would be confusing to undo.
     db.transaction(() => {
-      for (const recipe of normalized) {
-        insertRecipe(db, statements, userId, recipe);
+      // Links point at recipes by title, possibly ones later in the same file, so every
+      // recipe is written first and the links are resolved once all of them exist.
+      const inserted = normalized.map((recipe) => ({
+        recipe,
+        id: insertRecipe(db, statements, userId, { ...recipe, servedWith: [] }),
+      }));
+      const batch = new Map<string, string>();
+      for (const { recipe, id } of inserted) {
+        const key = recipe.title.toLowerCase();
+        if (!batch.has(key)) batch.set(key, id);
+      }
+      const setServedWith = db.prepare('UPDATE recipes SET served_with = ? WHERE id = ?');
+      for (const { recipe, id } of inserted) {
+        if (recipe.servedWith.length === 0) continue;
+        setServedWith.run(resolveServedWith(db, userId, id, recipe.servedWith, batch), id);
       }
     })();
   } catch (e) {

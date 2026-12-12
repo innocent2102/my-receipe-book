@@ -23,6 +23,41 @@ const recipe: RecipeViewData = {
 };
 
 describe('RecipeView', () => {
+  describe('serve with', () => {
+    const withLinks: RecipeViewData = {
+      id: 'r1',
+      title: 'Steak',
+      servedWith: [
+        { recipeId: 'r2', title: 'Fries' },
+        { url: 'https://example.com/sauce', title: 'Pepper sauce' },
+      ],
+    };
+
+    it('links to the recipe page and opens web links in a new tab', () => {
+      renderWithProviders(<RecipeView recipe={withLinks} recipeHref={(id) => `/recipes/${id}`} />);
+
+      expect(screen.getByRole('heading', { name: tr('detail.servedWith') })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Fries' })).toHaveAttribute('href', '/recipes/r2');
+      const external = screen.getByRole('link', { name: 'Pepper sauce' });
+      expect(external).toHaveAttribute('href', 'https://example.com/sauce');
+      expect(external).toHaveAttribute('target', '_blank');
+      expect(external).toHaveAttribute('rel', expect.stringContaining('noopener'));
+    });
+
+    it('shows linked recipes as plain text when they cannot be opened, e.g. on a share link', () => {
+      renderWithProviders(<RecipeView recipe={withLinks} />);
+
+      expect(screen.getByText('Fries')).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Fries' })).not.toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Pepper sauce' })).toBeInTheDocument();
+    });
+
+    it('has no section without links', () => {
+      renderWithProviders(<RecipeView recipe={{ id: 'r1', title: 'Steak' }} />);
+      expect(screen.queryByRole('heading', { name: tr('detail.servedWith') })).not.toBeInTheDocument();
+    });
+  });
+
   it('renders the title, description, photo, stats, tags, video and source', () => {
     renderWithProviders(<RecipeView recipe={recipe} actions={<button>Act</button>} />);
 

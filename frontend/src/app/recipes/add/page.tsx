@@ -19,7 +19,7 @@ import { RecipeForm, RecipeFormValues } from '../../../components/RecipeForm';
 import { takeImport, type ImportInfo, type ImportedRecipeDraft } from '../../../lib/importDraft';
 import { ImportReportDialog } from '../../../components/ImportReportDialog';
 import { useTranslation } from '../../../i18n/LanguageProvider';
-import { useLocalUserId, useSignInRequired } from '../../../lib/useLocalUser';
+import { useLocalUserId, useLinkableRecipes, useSignInRequired } from '../../../lib/useLocalUser';
 import { RequestError, UnauthorizedError, saveRecipe } from '../../../lib/recipeSync';
 
 export default function AddRecipePage() {
@@ -28,6 +28,7 @@ export default function AddRecipePage() {
   const { t } = useTranslation();
   const signInRequired = useSignInRequired();
   const userId = useLocalUserId();
+  const linkableRecipes = useLinkableRecipes(userId);
   const [draft, setDraft] = useState<ImportedRecipeDraft | null>(null);
   const [importInfo, setImportInfo] = useState<ImportInfo | null>(null);
   const [draftLoaded, setDraftLoaded] = useState(false);
@@ -121,6 +122,7 @@ export default function AddRecipePage() {
 
           <RecipeForm
             initialValues={draft ?? undefined}
+            linkableRecipes={linkableRecipes}
             submitLabel={t('add.save')}
             submittingLabel={t('add.saving')}
             onSubmit={handleSubmit}

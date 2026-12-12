@@ -20,9 +20,12 @@ import CloseIcon from '@mui/icons-material/Close';
 import DeleteIcon from '@mui/icons-material/Delete';
 import PhotoCameraIcon from '@mui/icons-material/PhotoCamera';
 import ContentPasteIcon from '@mui/icons-material/ContentPaste';
+import LinkIcon from '@mui/icons-material/Link';
+import RestaurantMenuIcon from '@mui/icons-material/RestaurantMenu';
 import { Ingredient, generateId } from '@my-receipe-book/shared';
 import { useTranslation } from '../i18n/LanguageProvider';
 import type { TranslationKey } from '../i18n/translations';
+import type { ServedWithLink } from '../lib/localDb';
 import { isYouTubeUrl, youTubeEmbedUrl } from '../lib/youtube';
 import { useNameCatalog } from '../lib/useNameCatalog';
 import {
@@ -50,11 +53,17 @@ export interface RecipeFormValues {
   tags?: string[];
   videoUrl?: string;
   imageUrl?: string;
+  servedWith?: ServedWithLink[];
 }
+
+/** A recipe that can be picked as a "serve with" link. */
+export type LinkableRecipe = { id: string; title: string };
 
 interface RecipeFormProps {
   /** Pre-fills the form; omit when creating a new recipe. */
   initialValues?: RecipeFormValues;
+  /** The user's other recipes, offered in the "serve with" picker. */
+  linkableRecipes?: LinkableRecipe[];
   submitLabel: string;
   submittingLabel: string;
   /** Should throw an `Error` to surface a message in the form. */
@@ -69,8 +78,18 @@ function imageErrorKey(code: string): TranslationKey {
   return (known ? `add.imageError.${known}` : 'add.imageError.generic') as TranslationKey;
 }
 
+function isWebAddress(value: string): boolean {
+  try {
+    const { protocol } = new URL(value);
+    return protocol === 'http:' || protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 export function RecipeForm({
   initialValues,
+  linkableRecipes = [],
   submitLabel,
   submittingLabel,
   onSubmit,
@@ -103,6 +122,11 @@ export function RecipeForm({
   const [imageUrl, setImageUrl] = useState(initialValues?.imageUrl ?? '');
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [tagInput, setTagInput] = useState('');
+  const [servedWith, setServedWith] = useState<ServedWithLink[]>(initialValues?.servedWith ?? []);
+  const [linkRecipeInput, setLinkRecipeInput] = useState('');
+  const [linkUrl, setLinkUrl] = useState('');
+  const [linkTitle, setLinkTitle] = useState('');
+  const [linkUrlInvalid, setLinkUrlInvalid] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -181,6 +205,35 @@ export function RecipeForm({
     setTags(tags.filter((tag) => tag !== tagToRemove));
   };
 
+  const linkedRecipeIds = new Set(
+    servedWith.flatMap((link) => ('recipeId' in link ? [link.recipeId] : []))
+  );
+
+  const addRecipeLink = (recipe: LinkableRecipe | null) => {
+    if (!recipe || linkedRecipeIds.has(recipe.id)) return;
+    setServedWith([...servedWith, { recipeId: recipe.id, title: recipe.title }]);
+    setLinkRecipeInput('');
+  };
+
+  const addUrlLink = () => {
+    const url = linkUrl.trim();
+    if (!url) return;
+    if (!isWebAddress(url)) {
+      setLinkUrlInvalid(true);
+      return;
+    }
+    if (!servedWith.some((link) => 'url' in link && link.url === url)) {
+      setServedWith([...servedWith, { url, title: linkTitle.trim() || url }]);
+    }
+    setLinkUrl('');
+    setLinkTitle('');
+    setLinkUrlInvalid(false);
+  };
+
+  const removeLink = (index: number) => {
+    setServedWith(servedWith.filter((_link, i) => i !== index));
+  };
+
   const handleImageFile = async (file: File | undefined) => {
     if (!file) return;
 
@@ -252,6 +305,7 @@ export function RecipeForm({
         tags: tags.length > 0 ? tags : undefined,
         videoUrl: trimmedVideoUrl || undefined,
         imageUrl: imageUrl.trim() || undefined,
+        servedWith: servedWith.length > 0 ? servedWith : undefined,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : t('add.saveFailedGeneric'));
@@ -713,6 +767,95 @@ export function RecipeForm({
               {t('common.add')}
             </Button>
           </Box>
+        </Grid>
+
+        {/* Serve with */}
+        <Grid item xs={12}>
+          <Typography variant="h6">{t('add.servedWith')}</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            {t('add.servedWithHelp')}
+          </Typography>
+          {servedWith.length > 0 ? (
+            <Box sx={{ display: 'flex', gap: 1, mb: 2, flexWrap: 'wrap' }}>
+              {servedWith.map((link, index) => (
+                <Chip
+                  key={'url' in link ? `url:${link.url}` : `recipe:${link.recipeId}`}
+                  icon={'url' in link ? <LinkIcon /> : <RestaurantMenuIcon />}
+                  label={link.title}
+                  title={'url' in link ? link.url : undefined}
+                  onDelete={() => removeLink(index)}
+                  color="primary"
+                  variant="outlined"
+                />
+              ))}
+            </Box>
+          ) : null}
+          <Stack spacing={2}>
+            <Autocomplete
+              size="small"
+              autoHighlight
+              options={linkableRecipes.filter((recipe) => !linkedRecipeIds.has(recipe.id))}
+              getOptionLabel={(option) => option.title}
+              isOptionEqualToValue={(option, value) => option.id === value.id}
+              noOptionsText={t('add.servedWithNoRecipes')}
+              value={null}
+              inputValue={linkRecipeInput}
+              onInputChange={(_event, newInputValue, reason) => {
+                if (reason !== 'reset') setLinkRecipeInput(newInputValue);
+              }}
+              onChange={(_event, recipe) => addRecipeLink(recipe)}
+              renderInput={(params) => (
+                <TextField
+                  {...params}
+                  label={t('add.servedWithRecipe')}
+                  placeholder={t('add.servedWithRecipePlaceholder')}
+                />
+              )}
+            />
+            <Box
+              sx={{
+                display: 'grid',
+                gridTemplateColumns: { xs: '1fr', sm: 'minmax(0, 3fr) minmax(0, 2fr) auto' },
+                gap: 1,
+                alignItems: 'start',
+              }}
+            >
+              <TextField
+                size="small"
+                type="url"
+                label={t('add.servedWithUrl')}
+                placeholder="https://"
+                value={linkUrl}
+                onChange={(e) => {
+                  setLinkUrl(e.target.value);
+                  setLinkUrlInvalid(false);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    addUrlLink();
+                  }
+                }}
+                error={linkUrlInvalid}
+                helperText={linkUrlInvalid ? t('add.servedWithUrlInvalid') : undefined}
+              />
+              <TextField
+                size="small"
+                label={t('add.servedWithUrlTitle')}
+                value={linkTitle}
+                onChange={(e) => setLinkTitle(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    addUrlLink();
+                  }
+                }}
+              />
+              <Button variant="outlined" onClick={addUrlLink} disabled={!linkUrl.trim()}>
+                {t('add.servedWithAddLink')}
+              </Button>
+            </Box>
+          </Stack>
         </Grid>
 
         {/* Submit Button */}
