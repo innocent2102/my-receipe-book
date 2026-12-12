@@ -101,6 +101,19 @@ describe('OfflinePageCache', () => {
     render(<OfflinePageCache />);
     expect(worker.register).toHaveBeenCalledWith('/sw.js', { scope: '/' });
   });
+
+  it('unregisters a worker left over from a production build in development', async () => {
+    const leftover = { unregister: vi.fn(async () => true) };
+    const worker = Object.assign(installServiceWorker(null), {
+      register: vi.fn(async () => ({})),
+      getRegistrations: vi.fn(async () => [leftover]),
+    });
+    navigation.pathname = '/recipes';
+    render(<OfflinePageCache />);
+
+    await waitFor(() => expect(leftover.unregister).toHaveBeenCalledTimes(1));
+    expect(worker.register).not.toHaveBeenCalled();
+  });
 });
 
 describe('storing recipe pages ahead of time', () => {

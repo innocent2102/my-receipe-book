@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractYouTubeId, isYouTubeUrl, youTubeEmbedUrl } from '@/lib/youtube';
+import { extractYouTubeId, isYouTubeUrl, youTubeEmbedUrl, youTubeThumbnailUrl } from '@/lib/youtube';
 
 const ID = 'dQw4w9WgXcQ';
 
@@ -42,9 +42,11 @@ describe('isYouTubeUrl / youTubeEmbedUrl', () => {
     expect(youTubeEmbedUrl(`https://youtu.be/${ID}`)).toBe(
       `https://www.youtube-nocookie.com/embed/${ID}`
     );
+    expect(youTubeThumbnailUrl(`https://youtu.be/${ID}`)).toBe(`https://i.ytimg.com/vi/${ID}/hqdefault.jpg`);
   });
 
   it('returns false/null for non-YouTube links', () => {
+    expect(youTubeThumbnailUrl('https://example.com')).toBeNull();
     expect(isYouTubeUrl('https://example.com')).toBe(false);
     expect(youTubeEmbedUrl('https://example.com')).toBeNull();
   });

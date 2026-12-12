@@ -1,5 +1,7 @@
 /** Helpers for recipe photos, shared by the form, the list rows and the recipe view. */
 
+import { youTubeThumbnailUrl } from './youtube';
+
 export const RECIPE_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 export const RECIPE_IMAGE_MAX_BYTES = 4 * 1024 * 1024;
 
@@ -19,6 +21,18 @@ export function isDisplayableImageUrl(value: string | null | undefined): boolean
   } catch {
     return false;
   }
+}
+
+/**
+ * The picture shown for a recipe: its own photo, otherwise the thumbnail of its YouTube
+ * video, otherwise nothing (callers render a placeholder).
+ */
+export function recipeCoverUrl(recipe: {
+  imageUrl?: string | null;
+  videoUrl?: string | null;
+}): string | undefined {
+  if (isDisplayableImageUrl(recipe.imageUrl)) return recipe.imageUrl!.trim();
+  return (recipe.videoUrl && youTubeThumbnailUrl(recipe.videoUrl)) || undefined;
 }
 
 export type ImageUploadResult = { url: string } | { errorCode: string };

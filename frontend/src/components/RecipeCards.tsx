@@ -9,7 +9,7 @@ import RestaurantIcon from '@mui/icons-material/Restaurant';
 import AddPhotoIcon from '@mui/icons-material/AddPhotoAlternateOutlined';
 import type { ReactNode } from 'react';
 import { useTranslation } from '../i18n/LanguageProvider';
-import { isDisplayableImageUrl } from '../lib/recipeImage';
+import { recipeCoverUrl } from '../lib/recipeImage';
 
 export type RecipeSummary = {
   id: string;
@@ -22,6 +22,7 @@ export type RecipeSummary = {
   servings?: number;
   tags?: string[];
   imageUrl?: string;
+  videoUrl?: string;
   sourceUrl?: string;
 };
 
@@ -111,7 +112,8 @@ function RecipeCard({
   const { t } = useTranslation();
   const minutes = totalMinutes(recipe);
   const ingredientSummary = ingredientNames(recipe);
-  const hasImage = isDisplayableImageUrl(recipe.imageUrl);
+  const coverUrl = recipeCoverUrl(recipe);
+  const hasImage = coverUrl !== undefined;
   const tags = recipe.tags ?? [];
 
   const timeTitle = [
@@ -194,7 +196,7 @@ function RecipeCard({
             {hasImage ? (
               <Box
                 component="img"
-                src={recipe.imageUrl}
+                src={coverUrl}
                 alt={recipe.title}
                 loading="lazy"
                 sx={{ display: 'block', width: '100%', height: '100%', objectFit: 'cover' }}

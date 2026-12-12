@@ -13,7 +13,7 @@ import TimerIcon from '@mui/icons-material/TimerOutlined';
 import RestaurantIcon from '@mui/icons-material/RestaurantOutlined';
 import { useEffect, useState, type ReactNode } from 'react';
 import { youTubeEmbedUrl } from '../lib/youtube';
-import { isDisplayableImageUrl } from '../lib/recipeImage';
+import { recipeCoverUrl } from '../lib/recipeImage';
 import { addPhotoButtonSx } from './RecipeCards';
 import { useTranslation } from '../i18n/LanguageProvider';
 
@@ -95,7 +95,8 @@ export function RecipeView({
   };
   const instructionSteps = (recipe.instructions ?? []).filter((step) => step.trim() !== '');
   const videoEmbedUrl = recipe.videoUrl ? youTubeEmbedUrl(recipe.videoUrl) : null;
-  const hasImage = isDisplayableImageUrl(recipe.imageUrl);
+  const coverUrl = recipeCoverUrl(recipe);
+  const hasImage = coverUrl !== undefined;
 
   const stats = [
     recipe.prepTime != null
@@ -127,7 +128,7 @@ export function RecipeView({
         >
           <Box
             component="img"
-            src={recipe.imageUrl}
+            src={coverUrl}
             alt={recipe.title}
             sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
           />

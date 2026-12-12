@@ -110,6 +110,24 @@ describe('RecipeCards', () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
+  it('uses the YouTube thumbnail as the cover of a recipe without a photo', () => {
+    renderWithProviders(
+      <RecipeCards
+        recipes={[{ id: 'v', title: 'Ramen', videoUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }]}
+        onOpen={vi.fn()}
+        renderActions={() => null}
+        onAddImage={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole('img', { name: 'Ramen' })).toHaveAttribute(
+      'src',
+      'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'
+    );
+    expect(screen.queryByTestId('recipe-cover-placeholder')).toBeNull();
+    expect(screen.queryByRole('button', { name: tr('imageSearch.addPhotoFor', { title: 'Ramen' }) })).toBeNull();
+  });
+
   it('hides "Add photo" in selection mode', () => {
     renderWithProviders(
       <RecipeCards
@@ -129,6 +147,14 @@ describe('RecipeThumbnail', () => {
   it('shows the photo for a displayable url', () => {
     renderWithProviders(<RecipeThumbnail imageUrl="/api/images/1" alt="Soup" />);
     expect(screen.getByRole('img', { name: 'Soup' })).toHaveAttribute('src', '/api/images/1');
+  });
+
+  it('falls back to the YouTube thumbnail when there is no photo', () => {
+    renderWithProviders(<RecipeThumbnail videoUrl="https://youtu.be/dQw4w9WgXcQ" alt="Soup" />);
+    expect(screen.getByRole('img', { name: 'Soup' })).toHaveAttribute(
+      'src',
+      'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'
+    );
   });
 
   it.each([undefined, '', 'javascript:alert(1)', 'not a url'])('falls back to a placeholder for %s', (url) => {
