@@ -519,7 +519,6 @@ export default function RecipesPage() {
                   borderRadius: 4,
                   bgcolor: 'background.paper',
                   minHeight: 56,
-                  fontFamily: 'var(--font-headline)',
                 },
               }}
               InputProps={{
@@ -575,7 +574,6 @@ export default function RecipesPage() {
                     py: 0.5,
                     borderRadius: 9999,
                     bgcolor: 'background.elevated',
-                    fontFamily: 'var(--font-headline)',
                     fontWeight: 700,
                     color: 'primary.main',
                   }}

@@ -10,12 +10,11 @@ import { renderWithProviders } from '../utils/render';
 import { router, sessionState, signedIn } from '../utils/nextMocks';
 
 vi.mock('next/font/google', () => ({
-  Inter: () => ({ variable: 'font-body' }),
-  Plus_Jakarta_Sans: () => ({ variable: 'font-headline' }),
+  Plus_Jakarta_Sans: () => ({ variable: 'font-app' }),
 }));
 
 describe('RootLayout', () => {
-  it('sets the language, font variables and wraps children in the providers', () => {
+  it('sets the language, the app font variable and wraps children in the providers', () => {
     const html = RootLayout({ children: <p>child</p> }) as ReactElement<{
       lang: string;
       className: string;
@@ -24,7 +23,7 @@ describe('RootLayout', () => {
 
     expect(html.type).toBe('html');
     expect(html.props.lang).toBe('pl');
-    expect(html.props.className).toBe('font-headline font-body');
+    expect(html.props.className).toBe('font-app');
     const providers = html.props.children.props.children;
     expect(providers.type).toBe(Providers);
   });

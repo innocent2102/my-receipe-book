@@ -3,8 +3,8 @@
 import { alpha, createTheme, type Theme } from '@mui/material/styles';
 import { daylight, nocturne, type PaletteTokens } from './tokens';
 
-const headlineFont = 'var(--font-headline), "Plus Jakarta Sans", "Segoe UI", Roboto, sans-serif';
-const bodyFont = 'var(--font-body), Inter, "Segoe UI", Roboto, sans-serif';
+/** One typeface everywhere; every component inherits it from typography.fontFamily. */
+const appFont = 'var(--font-app), "Plus Jakarta Sans", "Segoe UI", Roboto, sans-serif';
 
 declare module '@mui/material/styles' {
   interface TypeBackground {
@@ -47,17 +47,17 @@ function createAppTheme(mode: 'light' | 'dark', c: PaletteTokens): Theme {
     },
     shape: { borderRadius: 8 },
     typography: {
-      fontFamily: bodyFont,
-      h1: { fontFamily: headlineFont, fontWeight: 800 },
-      h2: { fontFamily: headlineFont, fontWeight: 800 },
-      h3: { fontFamily: headlineFont, fontWeight: 800 },
-      h4: { fontFamily: headlineFont, fontWeight: 800, fontSize: '1.75rem', lineHeight: 1.3 },
-      h5: { fontFamily: headlineFont, fontWeight: 700, fontSize: '1.375rem', lineHeight: 1.3 },
-      h6: { fontFamily: headlineFont, fontWeight: 700, fontSize: '1.125rem', lineHeight: 1.35 },
-      subtitle1: { fontFamily: headlineFont, fontWeight: 700 },
-      subtitle2: { fontFamily: headlineFont, fontWeight: 600 },
-      button: { fontFamily: headlineFont, fontWeight: 700, textTransform: 'none' },
-      overline: { fontFamily: headlineFont, fontWeight: 700, letterSpacing: '0.08em' },
+      fontFamily: appFont,
+      h1: { fontWeight: 800 },
+      h2: { fontWeight: 800 },
+      h3: { fontWeight: 800 },
+      h4: { fontWeight: 800, fontSize: '1.75rem', lineHeight: 1.3 },
+      h5: { fontWeight: 700, fontSize: '1.375rem', lineHeight: 1.3 },
+      h6: { fontWeight: 700, fontSize: '1.125rem', lineHeight: 1.35 },
+      subtitle1: { fontWeight: 700 },
+      subtitle2: { fontWeight: 600 },
+      button: { fontWeight: 700, textTransform: 'none' },
+      overline: { fontWeight: 700, letterSpacing: '0.08em' },
       caption: { lineHeight: 1.5 },
     },
     components: {
@@ -135,7 +135,6 @@ function createAppTheme(mode: 'light' | 'dark', c: PaletteTokens): Theme {
         styleOverrides: {
           root: {
             borderRadius: 9999,
-            fontFamily: headlineFont,
             fontWeight: 600,
             backgroundColor: c.surfaceHigh,
           },
@@ -222,7 +221,6 @@ function createAppTheme(mode: 'light' | 'dark', c: PaletteTokens): Theme {
             '&.Mui-selected': { color: c.primaryStrong },
           },
           label: {
-            fontFamily: headlineFont,
             fontWeight: 600,
             fontSize: '0.68rem',
             marginTop: 4,

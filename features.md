@@ -413,7 +413,8 @@ AI features are flagged so they can later be sold as a subscription/payment add-
 - **Light and dark theme** built on `next-themes` — follows the system preference by default and
   remembers your manual choice. The design follows the Google Stitch "Cookbook" project: a warm
   "Culinary Nocturne" dark palette and a "Daylight Gourmet" light palette with paprika, herb and
-  amber accents, Plus Jakarta Sans headlines and Inter body text
+  amber accents. The whole app uses a single typeface, Plus Jakarta Sans, for headings, body text,
+  inputs and buttons alike (the PDF download embeds Noto Sans for Polish characters)
   (`frontend/src/theme/tokens.ts`, `frontend/src/theme/theme.ts`, `frontend/src/app/layout.tsx`).
 - **App navigation** — a sticky, frosted header with tabs for Recipes, Planner,
   Shopping list and Settings on desktop, and a bottom tab bar on phones

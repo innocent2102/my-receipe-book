@@ -366,7 +366,6 @@ export function RecipeView({
                       display: 'grid',
                       placeItems: 'center',
                       fontWeight: 700,
-                      fontFamily: 'var(--font-headline)',
                       bgcolor: (theme) => alpha(theme.palette.primary.main, 0.15),
                       color: 'primary.main',
                     }}
