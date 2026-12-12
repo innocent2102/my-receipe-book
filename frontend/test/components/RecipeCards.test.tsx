@@ -33,6 +33,23 @@ describe('ingredientNames', () => {
 });
 
 describe('RecipeCards', () => {
+  it('lays the cards out in equal columns and rows, each filling its cell', () => {
+    renderWithProviders(<RecipeCards recipes={recipes} onOpen={vi.fn()} renderActions={() => null} />);
+
+    const [card] = screen.getAllByRole('article');
+    expect(card.parentElement).toHaveStyle({ gridAutoRows: '1fr', alignItems: 'stretch' });
+    expect(card).toHaveStyle({ height: '100%' });
+  });
+
+  it('shows the full description in a tooltip on hover', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<RecipeCards recipes={recipes} onOpen={vi.fn()} renderActions={() => null} />);
+
+    await user.hover(screen.getByText('Fluffy'));
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Fluffy');
+  });
+
   it('renders one card per recipe with its details', () => {
     renderWithProviders(
       <RecipeCards recipes={recipes} onOpen={vi.fn()} renderActions={(r) => <button>{`Delete ${r.title}`}</button>} />
@@ -41,7 +58,7 @@ describe('RecipeCards', () => {
     expect(screen.getAllByRole('article')).toHaveLength(2);
     expect(screen.getByRole('heading', { name: 'Pancakes' })).toBeInTheDocument();
     expect(screen.getByText('Fluffy')).toBeInTheDocument();
-    expect(screen.getByText('Flour, Milk')).toBeInTheDocument();
+    expect(screen.queryByText('Flour, Milk')).toBeNull();
     expect(screen.getByText(tr('recipes.chip.time', { minutes: 15 }))).toBeInTheDocument();
     expect(screen.getByText(tr('recipes.chip.portions', { count: 2 }))).toBeInTheDocument();
     expect(screen.getByText('quick')).toBeInTheDocument();
