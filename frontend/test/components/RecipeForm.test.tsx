@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RecipeForm, type RecipeFormValues } from '@/components/RecipeForm';
 import { jsonResponse, renderWithProviders, tr } from '../utils/render';
@@ -15,6 +15,9 @@ beforeEach(() => {
     const url = String(input);
     if (url.startsWith('/api/images')) return imageHandler(url, init);
     if (url.startsWith('/api/tags')) return jsonResponse({ success: true, data: ['dinner'] });
+    if (url.startsWith('/api/units')) {
+      return jsonResponse({ success: true, data: init?.method === 'DELETE' ? ['g'] : ['g', 'tbsp'] });
+    }
     return jsonResponse({ success: true, data: ['flour'] });
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -25,13 +28,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function renderForm(initialValues?: RecipeFormValues) {
+function renderForm(initialValues?: RecipeFormValues, linkableRecipes?: { id: string; title: string }[]) {
   const onSubmit = vi.fn<(values: RecipeFormValues) => Promise<void>>().mockResolvedValue(undefined);
   const onCancel = vi.fn();
   const user = userEvent.setup();
   const view = renderWithProviders(
     <RecipeForm
       initialValues={initialValues}
+      linkableRecipes={linkableRecipes}
       submitLabel="Save"
       submittingLabel="Saving"
       onSubmit={onSubmit}
@@ -46,6 +50,62 @@ const deleteButtons = () => screen.getAllByTestId('DeleteIcon').map((icon) => ic
 const submittedValues = (onSubmit: ReturnType<typeof renderForm>['onSubmit']) => onSubmit.mock.calls[0][0];
 
 describe('RecipeForm', () => {
+  describe('serve with', () => {
+    const recipes = [
+      { id: 'r2', title: 'Fries' },
+      { id: 'r3', title: 'Green salad' },
+    ];
+
+    it('links picked recipes and web links, and submits them in order', async () => {
+      const { user, onSubmit } = renderForm({ title: 'Steak', ingredients: [], instructions: [] }, recipes);
+
+      const picker = screen.getByRole('combobox', { name: tr('add.servedWithRecipe') });
+      await user.type(picker, 'sal');
+      await user.click(await screen.findByRole('option', { name: 'Green salad' }));
+      expect(picker).toHaveValue('');
+
+      await user.type(screen.getByRole('textbox', { name: tr('add.servedWithUrl') }), 'https://example.com/sauce');
+      await user.type(screen.getByRole('textbox', { name: tr('add.servedWithUrlTitle') }), 'Pepper sauce');
+      await user.click(screen.getByRole('button', { name: tr('add.servedWithAddLink') }));
+
+      // Already linked recipes are not offered again.
+      await user.click(picker);
+      expect(screen.queryByRole('option', { name: 'Green salad' })).not.toBeInTheDocument();
+      expect(screen.getByRole('option', { name: 'Fries' })).toBeInTheDocument();
+      await user.keyboard('{Escape}');
+
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      expect(submittedValues(onSubmit).servedWith).toEqual([
+        { recipeId: 'r3', title: 'Green salad' },
+        { url: 'https://example.com/sauce', title: 'Pepper sauce' },
+      ]);
+    });
+
+    it('rejects addresses that are not web links', async () => {
+      const { user } = renderForm(undefined, recipes);
+      const url = screen.getByRole('textbox', { name: tr('add.servedWithUrl') });
+
+      await user.type(url, 'javascript:alert(1)');
+      await user.click(screen.getByRole('button', { name: tr('add.servedWithAddLink') }));
+
+      expect(screen.getByText(tr('add.servedWithUrlInvalid'))).toBeInTheDocument();
+      expect(url).toHaveValue('javascript:alert(1)');
+    });
+
+    it('removes a link and submits none once all are gone', async () => {
+      const { user, onSubmit } = renderForm(
+        { title: 'Steak', ingredients: [], instructions: [], servedWith: [{ recipeId: 'r2', title: 'Fries' }] },
+        recipes
+      );
+
+      const chip = screen.getByText('Fries').closest('.MuiChip-root') as HTMLElement;
+      await user.click(within(chip).getByTestId('CancelIcon'));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      expect(submittedValues(onSubmit).servedWith).toBeUndefined();
+    });
+  });
+
   it('submits pre-filled values unchanged, without row ids', async () => {
     const initial: RecipeFormValues = {
       title: 'Pancakes',
@@ -139,6 +199,38 @@ describe('RecipeForm', () => {
     ]);
   });
 
+  it('focuses the name of a newly added ingredient so it can be typed straight away', async () => {
+    const { user, onSubmit } = renderForm({
+      title: 'T',
+      ingredients: [{ name: 'salt', amount: 1, unit: 'g' }],
+      instructions: [],
+    });
+
+    await user.click(screen.getByRole('button', { name: tr('add.addIngredient') }));
+    expect(screen.getAllByRole('combobox', { name: tr('add.ingredientName') })[0]).toHaveFocus();
+    await user.keyboard('pepper');
+    await user.click(screen.getByRole('button', { name: tr('add.addIngredient') }));
+    expect(screen.getAllByRole('combobox', { name: tr('add.ingredientName') })[0]).toHaveFocus();
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(submittedValues(onSubmit).ingredients.map((ingredient) => ingredient.name)).toEqual([
+      '',
+      'pepper',
+      'salt',
+    ]);
+  });
+
+  it('focuses a newly added step so it can be typed straight away', async () => {
+    const { user, onSubmit } = renderForm({ title: 'T', ingredients: [], instructions: ['Boil'] });
+
+    await user.click(screen.getByRole('button', { name: tr('add.addStep') }));
+    expect(screen.getByPlaceholderText(tr('add.stepPlaceholder', { number: 2 }))).toHaveFocus();
+    await user.keyboard('Serve');
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(submittedValues(onSubmit).instructions).toEqual(['Boil', 'Serve']);
+  });
+
   it('prepends new ingredient rows, appends steps and removes rows', async () => {
     const { user, onSubmit } = renderForm({
       title: 'T',
@@ -173,10 +265,42 @@ describe('RecipeForm', () => {
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        '/api/ingredients',
+        '/api/ingredients?locale=en',
         expect.objectContaining({ method: 'POST', body: JSON.stringify({ name: 'Leek' }) })
       )
     );
+  });
+
+  it('suggests known units, remembers a typed one on blur and can forget one', async () => {
+    const { user, onSubmit } = renderForm({ title: 'T', ingredients: [], instructions: [] });
+    await user.click(screen.getByRole('button', { name: tr('add.addIngredient') }));
+    const unit = screen.getByRole('combobox', { name: tr('add.unit') });
+
+    await user.click(unit);
+    expect(await screen.findByRole('option', { name: /^tbsp/ })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: tr('add.forgetUnitAria', { name: 'tbsp' }) }));
+    expect(fetchMock).toHaveBeenCalledWith('/api/units?locale=en&name=tbsp', { method: 'DELETE' });
+    expect(screen.queryByRole('option', { name: /^tbsp/ })).not.toBeInTheDocument();
+
+    await user.type(unit, 'g');
+    await user.click(screen.getByRole('option', { name: /^g/ }));
+    expect(unit).toHaveValue('g');
+
+    await user.clear(unit);
+    await user.type(unit, 'pinch');
+    await user.tab();
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/units?locale=en',
+        expect.objectContaining({ method: 'POST', body: JSON.stringify({ name: 'pinch' }) })
+      )
+    );
+
+    await user.type(screen.getByRole('combobox', { name: tr('add.ingredientName') }), 'Salt');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(submittedValues(onSubmit).ingredients).toEqual([
+      expect.objectContaining({ name: 'Salt', unit: 'pinch' }),
+    ]);
   });
 
   describe('validation', () => {
@@ -261,7 +385,7 @@ describe('RecipeForm', () => {
       expect(input).toHaveValue('');
       await waitFor(() =>
         expect(fetchMock).toHaveBeenCalledWith(
-          '/api/tags',
+          '/api/tags?locale=en',
           expect.objectContaining({ method: 'POST', body: JSON.stringify({ name: 'Quick meal' }) })
         )
       );

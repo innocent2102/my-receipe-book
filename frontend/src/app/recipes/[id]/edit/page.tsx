@@ -18,7 +18,7 @@ import { useSession } from 'next-auth/react';
 import { useTranslation } from '../../../../i18n/LanguageProvider';
 import type { TranslationKey } from '../../../../i18n/translations';
 import { useOnline } from '../../../../lib/useOnline';
-import { useLocalUserId, useSignInRequired } from '../../../../lib/useLocalUser';
+import { useLocalUserId, useLinkableRecipes, useSignInRequired } from '../../../../lib/useLocalUser';
 import { getLocalRecipe, isLocalRecipeId, type LocalRecipe } from '../../../../lib/localDb';
 import {
   OfflineError,
@@ -37,6 +37,7 @@ export default function EditRecipePage() {
   const online = useOnline();
   const signInRequired = useSignInRequired();
   const userId = useLocalUserId();
+  const linkableRecipes = useLinkableRecipes(userId);
   const [initialValues, setInitialValues] = useState<RecipeFormValues | null>(null);
   const [loading, setLoading] = useState(true);
   // A key is translated when rendered, so a message raised before the language settles stays correct.
@@ -100,6 +101,7 @@ export default function EditRecipePage() {
         tags: recipe.tags ?? [],
         videoUrl: recipe.videoUrl,
         imageUrl: recipe.imageUrl,
+        servedWith: recipe.servedWith,
       });
     } catch (e) {
       if (e instanceof UnauthorizedError) {
@@ -183,6 +185,7 @@ export default function EditRecipePage() {
 
             <RecipeForm
               initialValues={initialValues}
+              linkableRecipes={linkableRecipes.filter((recipe) => recipe.id !== recipeId)}
               submitLabel={t('edit.save')}
               submittingLabel={t('edit.saving')}
               onSubmit={handleSubmit}

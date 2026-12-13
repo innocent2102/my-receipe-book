@@ -19,6 +19,7 @@ import {
 import { useEffect, useState } from 'react';
 import { flushQueue, queueAdditions } from '../lib/groceryOffline';
 import { useTranslation } from '../i18n/LanguageProvider';
+import { capitalize } from '../lib/text';
 
 export type GroceryCandidate = {
   id: string;
@@ -137,7 +138,7 @@ export function AddToGroceryDialog({ open, recipeId, ingredients, onClose, onAdd
                     disableRipple
                   />
                 </ListItemIcon>
-                <ListItemText primary={ingredient.name} secondary={describe(ingredient) || null} />
+                <ListItemText primary={capitalize(ingredient.name)} secondary={describe(ingredient) || null} />
               </ListItemButton>
             </ListItem>
           ))}

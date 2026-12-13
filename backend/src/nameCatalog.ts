@@ -1,8 +1,8 @@
 import type { Database } from 'better-sqlite3';
 
 /**
- * Shared implementation behind the per-user autocomplete catalogs (ingredient names and
- * recipe tags). Both tables have the same shape, so the only difference is which one a
+ * Shared implementation behind the per-user autocomplete catalogs (ingredient names,
+ * ingredient units and recipe tags). All tables have the same shape, so the only difference is which one a
  * call writes to. The table name is interpolated into the SQL, so it must only ever come
  * from the constants in this codebase - never from a request.
  */

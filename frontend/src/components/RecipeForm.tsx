@@ -20,9 +20,13 @@ import CloseIcon from '@mui/icons-material/Close';
 import DeleteIcon from '@mui/icons-material/Delete';
 import PhotoCameraIcon from '@mui/icons-material/PhotoCamera';
 import ContentPasteIcon from '@mui/icons-material/ContentPaste';
+import LinkIcon from '@mui/icons-material/Link';
+import RestaurantMenuIcon from '@mui/icons-material/RestaurantMenu';
 import { Ingredient, generateId } from '@my-receipe-book/shared';
 import { useTranslation } from '../i18n/LanguageProvider';
 import type { TranslationKey } from '../i18n/translations';
+import { capitalize } from '../lib/text';
+import type { ServedWithLink } from '../lib/localDb';
 import { isYouTubeUrl, youTubeEmbedUrl } from '../lib/youtube';
 import { useNameCatalog } from '../lib/useNameCatalog';
 import {
@@ -50,11 +54,17 @@ export interface RecipeFormValues {
   tags?: string[];
   videoUrl?: string;
   imageUrl?: string;
+  servedWith?: ServedWithLink[];
 }
+
+/** A recipe that can be picked as a "serve with" link. */
+export type LinkableRecipe = { id: string; title: string };
 
 interface RecipeFormProps {
   /** Pre-fills the form; omit when creating a new recipe. */
   initialValues?: RecipeFormValues;
+  /** The user's other recipes, offered in the "serve with" picker. */
+  linkableRecipes?: LinkableRecipe[];
   submitLabel: string;
   submittingLabel: string;
   /** Should throw an `Error` to surface a message in the form. */
@@ -69,8 +79,18 @@ function imageErrorKey(code: string): TranslationKey {
   return (known ? `add.imageError.${known}` : 'add.imageError.generic') as TranslationKey;
 }
 
+function isWebAddress(value: string): boolean {
+  try {
+    const { protocol } = new URL(value);
+    return protocol === 'http:' || protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 export function RecipeForm({
   initialValues,
+  linkableRecipes = [],
   submitLabel,
   submittingLabel,
   onSubmit,
@@ -86,7 +106,14 @@ export function RecipeForm({
     (initialValues?.ingredients ?? []).map((ing) => ({ id: generateId(), ...ing }))
   );
   const pendingIngredientFocus = useRef<{ button: HTMLButtonElement; actions: HTMLElement } | null>(null);
+  const ingredientNameInputs = useRef(new Map<string, HTMLInputElement>());
+  const pendingNameFocus = useRef<string | null>(null);
   useLayoutEffect(() => {
+    const newRowId = pendingNameFocus.current;
+    if (newRowId) {
+      pendingNameFocus.current = null;
+      ingredientNameInputs.current.get(newRowId)?.focus();
+    }
     const pending = pendingIngredientFocus.current;
     if (!pending) return;
     pendingIngredientFocus.current = null;
@@ -98,23 +125,72 @@ export function RecipeForm({
   const [instructions, setInstructions] = useState<InstructionItem[]>(() =>
     (initialValues?.instructions ?? []).map((text) => ({ id: generateId(), text }))
   );
+  const instructionInputs = useRef(new Map<string, HTMLTextAreaElement>());
+  const pendingStepFocus = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const newStepId = pendingStepFocus.current;
+    if (!newStepId) return;
+    pendingStepFocus.current = null;
+    instructionInputs.current.get(newStepId)?.focus();
+  }, [instructions]);
   const [tags, setTags] = useState<string[]>(initialValues?.tags ?? []);
   const [videoUrl, setVideoUrl] = useState(initialValues?.videoUrl ?? '');
   const [imageUrl, setImageUrl] = useState(initialValues?.imageUrl ?? '');
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [tagInput, setTagInput] = useState('');
+  const [servedWith, setServedWith] = useState<ServedWithLink[]>(initialValues?.servedWith ?? []);
+  const [linkRecipeInput, setLinkRecipeInput] = useState('');
+  const [linkUrl, setLinkUrl] = useState('');
+  const [linkTitle, setLinkTitle] = useState('');
+  const [linkUrlInvalid, setLinkUrlInvalid] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const ingredientCatalog = useNameCatalog('/api/ingredients', 'ingredient');
   const tagCatalog = useNameCatalog('/api/tags', 'tag');
+  const unitCatalog = useNameCatalog('/api/units', 'unit');
+
+  /** A dropdown suggestion with a ✕ that drops it from the user's catalog. */
+  const forgettableOption = (
+    catalog: { forget: (name: string) => Promise<void> },
+    ariaKey: TranslationKey
+  ) =>
+    function renderForgettableOption(props: React.HTMLAttributes<HTMLLIElement>, option: string) {
+      const { key, ...optionProps } = props as React.HTMLAttributes<HTMLLIElement> & { key: string };
+      return (
+        <Box
+          component="li"
+          key={key}
+          {...optionProps}
+          sx={{ display: 'flex', alignItems: 'center', gap: 1 }}
+        >
+          <Box component="span" sx={{ flexGrow: 1 }}>
+            {option}
+          </Box>
+          <IconButton
+            size="small"
+            edge="end"
+            aria-label={t(ariaKey, { name: option })}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={(event) => {
+              event.stopPropagation();
+              void catalog.forget(option);
+            }}
+          >
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </Box>
+      );
+    };
 
   const videoEmbedUrl = youTubeEmbedUrl(videoUrl);
   const addIngredient = () => {
-    // Newest row first so the user can keep typing without scrolling.
+    const id = generateId();
+    // Newest row first, with its name field focused, so the user can type straight away.
+    pendingNameFocus.current = id;
     setIngredients([
       {
-        id: generateId(),
+        id,
         name: '',
         amount: 0,
         unit: '',
@@ -148,10 +224,13 @@ export function RecipeForm({
   };
 
   const addInstruction = () => {
+    const id = generateId();
+    // Focus the new step so the user can type it straight away.
+    pendingStepFocus.current = id;
     setInstructions([
       ...instructions,
       {
-        id: generateId(),
+        id,
         text: '',
       },
     ]);
@@ -179,6 +258,35 @@ export function RecipeForm({
 
   const handleRemoveTag = (tagToRemove: string) => {
     setTags(tags.filter((tag) => tag !== tagToRemove));
+  };
+
+  const linkedRecipeIds = new Set(
+    servedWith.flatMap((link) => ('recipeId' in link ? [link.recipeId] : []))
+  );
+
+  const addRecipeLink = (recipe: LinkableRecipe | null) => {
+    if (!recipe || linkedRecipeIds.has(recipe.id)) return;
+    setServedWith([...servedWith, { recipeId: recipe.id, title: recipe.title }]);
+    setLinkRecipeInput('');
+  };
+
+  const addUrlLink = () => {
+    const url = linkUrl.trim();
+    if (!url) return;
+    if (!isWebAddress(url)) {
+      setLinkUrlInvalid(true);
+      return;
+    }
+    if (!servedWith.some((link) => 'url' in link && link.url === url)) {
+      setServedWith([...servedWith, { url, title: linkTitle.trim() || url }]);
+    }
+    setLinkUrl('');
+    setLinkTitle('');
+    setLinkUrlInvalid(false);
+  };
+
+  const removeLink = (index: number) => {
+    setServedWith(servedWith.filter((_link, i) => i !== index));
   };
 
   const handleImageFile = async (file: File | undefined) => {
@@ -252,6 +360,7 @@ export function RecipeForm({
         tags: tags.length > 0 ? tags : undefined,
         videoUrl: trimmedVideoUrl || undefined,
         imageUrl: imageUrl.trim() || undefined,
+        servedWith: servedWith.length > 0 ? servedWith : undefined,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : t('add.saveFailedGeneric'));
@@ -481,38 +590,14 @@ export function RecipeForm({
                     void ingredientCatalog.remember(name);
                   }}
                   onBlur={() => void ingredientCatalog.remember(ingredient.name)}
-                  renderOption={(props, option) => {
-                    const { key, ...optionProps } = props as React.HTMLAttributes<HTMLLIElement> & {
-                      key: string;
-                    };
-                    return (
-                      <Box
-                        component="li"
-                        key={key}
-                        {...optionProps}
-                        sx={{ display: 'flex', alignItems: 'center', gap: 1 }}
-                      >
-                        <Box component="span" sx={{ flexGrow: 1 }}>
-                          {option}
-                        </Box>
-                        <IconButton
-                          size="small"
-                          edge="end"
-                          aria-label={t('add.forgetIngredientAria', { name: option })}
-                          onMouseDown={(event) => event.preventDefault()}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            void ingredientCatalog.forget(option);
-                          }}
-                        >
-                          <CloseIcon fontSize="small" />
-                        </IconButton>
-                      </Box>
-                    );
-                  }}
+                  renderOption={forgettableOption(ingredientCatalog, 'add.forgetIngredientAria')}
                   renderInput={(params) => (
                     <TextField
                       {...params}
+                      inputRef={(input: HTMLInputElement | null) => {
+                        if (input) ingredientNameInputs.current.set(ingredient.id, input);
+                        else ingredientNameInputs.current.delete(ingredient.id);
+                      }}
                       label={t('add.ingredientName')}
                       placeholder={t('add.ingredientNamePlaceholder')}
                     />
@@ -527,11 +612,31 @@ export function RecipeForm({
                   }
                   inputProps={{ step: 0.1 }}
                 />
-                <TextField
-                  label={t('add.unit')}
+                <Autocomplete
+                  freeSolo
+                  autoHighlight
+                  selectOnFocus
+                  handleHomeEndKeys
+                  options={unitCatalog.options}
+                  inputValue={ingredient.unit}
                   value={ingredient.unit}
-                  onChange={(e) => updateIngredient(ingredient.id, 'unit', e.target.value)}
-                  placeholder={t('add.unitPlaceholder')}
+                  onInputChange={(_event, newInputValue) =>
+                    updateIngredient(ingredient.id, 'unit', newInputValue)
+                  }
+                  onChange={(_event, newValue) => {
+                    const unit = typeof newValue === 'string' ? newValue : '';
+                    updateIngredient(ingredient.id, 'unit', unit);
+                    void unitCatalog.remember(unit);
+                  }}
+                  onBlur={() => void unitCatalog.remember(ingredient.unit)}
+                  renderOption={forgettableOption(unitCatalog, 'add.forgetUnitAria')}
+                  renderInput={(params) => (
+                    <TextField
+                      {...params}
+                      label={t('add.unit')}
+                      placeholder={t('add.unitPlaceholder')}
+                    />
+                  )}
                 />
                 <Box sx={{ display: 'flex', justifyContent: 'flex-end', gridColumn: { xs: '1 / -1', sm: 'auto' } }}>
                   <IconButton
@@ -605,6 +710,10 @@ export function RecipeForm({
                   multiline
                   rows={2}
                   value={instruction.text}
+                  inputRef={(input: HTMLTextAreaElement | null) => {
+                    if (input) instructionInputs.current.set(instruction.id, input);
+                    else instructionInputs.current.delete(instruction.id);
+                  }}
                   onChange={(e) => updateInstruction(instruction.id, e.target.value)}
                   placeholder={t('add.stepPlaceholder', { number: index + 1 })}
                 />
@@ -629,7 +738,7 @@ export function RecipeForm({
             {tags.map((tag) => (
               <Chip
                 key={tag}
-                label={tag}
+                label={capitalize(tag)}
                 onDelete={() => handleRemoveTag(tag)}
                 color="primary"
                 variant="outlined"
@@ -660,35 +769,7 @@ export function RecipeForm({
                 setTags([...tags, tag]);
                 setTagInput('');
               }}
-              renderOption={(props, option) => {
-                const { key, ...optionProps } = props as React.HTMLAttributes<HTMLLIElement> & {
-                  key: string;
-                };
-                return (
-                  <Box
-                    component="li"
-                    key={key}
-                    {...optionProps}
-                    sx={{ display: 'flex', alignItems: 'center', gap: 1 }}
-                  >
-                    <Box component="span" sx={{ flexGrow: 1 }}>
-                      {option}
-                    </Box>
-                    <IconButton
-                      size="small"
-                      edge="end"
-                      aria-label={t('add.forgetTagAria', { name: option })}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        void tagCatalog.forget(option);
-                      }}
-                    >
-                      <CloseIcon fontSize="small" />
-                    </IconButton>
-                  </Box>
-                );
-              }}
+              renderOption={forgettableOption(tagCatalog, 'add.forgetTagAria')}
               renderInput={(params) => (
                 <TextField
                   {...params}
@@ -713,6 +794,95 @@ export function RecipeForm({
               {t('common.add')}
             </Button>
           </Box>
+        </Grid>
+
+        {/* Serve with */}
+        <Grid item xs={12}>
+          <Typography variant="h6">{t('add.servedWith')}</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            {t('add.servedWithHelp')}
+          </Typography>
+          {servedWith.length > 0 ? (
+            <Box sx={{ display: 'flex', gap: 1, mb: 2, flexWrap: 'wrap' }}>
+              {servedWith.map((link, index) => (
+                <Chip
+                  key={'url' in link ? `url:${link.url}` : `recipe:${link.recipeId}`}
+                  icon={'url' in link ? <LinkIcon /> : <RestaurantMenuIcon />}
+                  label={link.title}
+                  title={'url' in link ? link.url : undefined}
+                  onDelete={() => removeLink(index)}
+                  color="primary"
+                  variant="outlined"
+                />
+              ))}
+            </Box>
+          ) : null}
+          <Stack spacing={2}>
+            <Autocomplete
+              size="small"
+              autoHighlight
+              options={linkableRecipes.filter((recipe) => !linkedRecipeIds.has(recipe.id))}
+              getOptionLabel={(option) => option.title}
+              isOptionEqualToValue={(option, value) => option.id === value.id}
+              noOptionsText={t('add.servedWithNoRecipes')}
+              value={null}
+              inputValue={linkRecipeInput}
+              onInputChange={(_event, newInputValue, reason) => {
+                if (reason !== 'reset') setLinkRecipeInput(newInputValue);
+              }}
+              onChange={(_event, recipe) => addRecipeLink(recipe)}
+              renderInput={(params) => (
+                <TextField
+                  {...params}
+                  label={t('add.servedWithRecipe')}
+                  placeholder={t('add.servedWithRecipePlaceholder')}
+                />
+              )}
+            />
+            <Box
+              sx={{
+                display: 'grid',
+                gridTemplateColumns: { xs: '1fr', sm: 'minmax(0, 3fr) minmax(0, 2fr) auto' },
+                gap: 1,
+                alignItems: 'start',
+              }}
+            >
+              <TextField
+                size="small"
+                type="url"
+                label={t('add.servedWithUrl')}
+                placeholder="https://"
+                value={linkUrl}
+                onChange={(e) => {
+                  setLinkUrl(e.target.value);
+                  setLinkUrlInvalid(false);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    addUrlLink();
+                  }
+                }}
+                error={linkUrlInvalid}
+                helperText={linkUrlInvalid ? t('add.servedWithUrlInvalid') : undefined}
+              />
+              <TextField
+                size="small"
+                label={t('add.servedWithUrlTitle')}
+                value={linkTitle}
+                onChange={(e) => setLinkTitle(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    addUrlLink();
+                  }
+                }}
+              />
+              <Button variant="outlined" onClick={addUrlLink} disabled={!linkUrl.trim()}>
+                {t('add.servedWithAddLink')}
+              </Button>
+            </Box>
+          </Stack>
         </Grid>
 
         {/* Submit Button */}

@@ -148,13 +148,14 @@ describe('RecipeDetailPage', () => {
       await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
     });
 
-    it('downloads the recipe as a PDF in the current language', async () => {
+    it('downloads the recipe as a PDF in the current language and measurement units', async () => {
+      window.localStorage.setItem('recipe-book.measurementSystem', 'us');
       vi.mocked(downloadRecipePdf).mockResolvedValue();
       const { user } = setup();
       await screen.findByRole('heading', { name: 'Pancakes' });
       await user.click(screen.getByRole('button', { name: tr('recipes.moreActions') }));
       await user.click(screen.getByRole('menuitem', { name: tr('detail.downloadPdf') }));
-      expect(downloadRecipePdf).toHaveBeenCalledWith(expect.objectContaining(recipe), expect.any(Function), 'en');
+      expect(downloadRecipePdf).toHaveBeenCalledWith(expect.objectContaining(recipe), expect.any(Function), 'en', 'us');
       expect(screen.queryByText(tr('detail.pdfError'))).toBeNull();
     });
 

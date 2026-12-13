@@ -69,7 +69,6 @@ export function UserMenu() {
             height: 36,
             bgcolor: 'primary.main',
             color: 'primary.contrastText',
-            fontFamily: 'var(--font-headline)',
             fontWeight: 700,
           }}
         >

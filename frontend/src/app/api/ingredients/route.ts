@@ -3,7 +3,18 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { authOptions } from '@/lib/auth';
 import { recipesBackendBaseUrl, recipesProxyHeaders } from '@/lib/recipesBackend';
 
-/** GET returns the current user's known ingredient names, optional `q` filter. */
+/** Backend address with the app language passed on, so answers include its starter suggestions. */
+function backendUrl(req: NextRequest, params: Record<string, string | undefined> = {}): string {
+  const search = new URLSearchParams();
+  const locale = req.nextUrl.searchParams.get('locale')?.trim();
+  for (const [key, value] of Object.entries({ ...params, locale })) {
+    if (value) search.set(key, value);
+  }
+  const query = search.toString();
+  return `${recipesBackendBaseUrl()}/api/ingredients${query ? `?${query}` : ''}`;
+}
+
+/** GET returns the current user's known ingredient names, optional `q` filter; `locale` merges in the starter suggestions for that language. */
 export async function GET(req: NextRequest) {
   const session = await getServerSession(authOptions);
   const userId = session?.user?.id;
@@ -12,11 +23,7 @@ export async function GET(req: NextRequest) {
   }
 
   const q = req.nextUrl.searchParams.get('q')?.trim();
-  const target = q
-    ? `${recipesBackendBaseUrl()}/api/ingredients?q=${encodeURIComponent(q)}`
-    : `${recipesBackendBaseUrl()}/api/ingredients`;
-
-  const res = await fetch(target, {
+  const res = await fetch(backendUrl(req, { q }), {
     headers: recipesProxyHeaders(userId),
     cache: 'no-store',
   });
@@ -41,20 +48,17 @@ export async function DELETE(req: NextRequest) {
     );
   }
 
-  const res = await fetch(
-    `${recipesBackendBaseUrl()}/api/ingredients?name=${encodeURIComponent(name)}`,
-    {
-      method: 'DELETE',
-      headers: recipesProxyHeaders(userId),
-    }
-  );
+  const res = await fetch(backendUrl(req, { name }), {
+    method: 'DELETE',
+    headers: recipesProxyHeaders(userId),
+  });
 
   const body = await res.json().catch(() => ({}));
   return NextResponse.json(body, { status: res.status });
 }
 
 /** POST adds a new ingredient name to the user's list. */
-export async function POST(req: Request) {
+export async function POST(req: NextRequest) {
   const session = await getServerSession(authOptions);
   const userId = session?.user?.id;
   if (!userId) {
@@ -63,7 +67,7 @@ export async function POST(req: Request) {
 
   const payload = await req.json().catch(() => ({}));
 
-  const res = await fetch(`${recipesBackendBaseUrl()}/api/ingredients`, {
+  const res = await fetch(backendUrl(req), {
     method: 'POST',
     headers: {
       ...recipesProxyHeaders(userId),

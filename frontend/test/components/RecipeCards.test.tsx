@@ -50,6 +50,26 @@ describe('RecipeCards', () => {
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Fluffy');
   });
 
+  it('filters by a tag when its chip is clicked, without opening the recipe', async () => {
+    const user = userEvent.setup();
+    const onOpen = vi.fn();
+    const onTagClick = vi.fn();
+    const { rerender } = renderWithProviders(
+      <RecipeCards recipes={recipes} onOpen={onOpen} renderActions={() => null} onTagClick={onTagClick} />
+    );
+
+    await user.click(screen.getByRole('button', { name: tr('recipes.tagFilter.showAria', { tag: 'Sweet' }) }));
+    expect(onTagClick).toHaveBeenCalledWith('sweet');
+    expect(onOpen).not.toHaveBeenCalled();
+
+    // In selection mode tags are plain labels.
+    rerender(
+      <RecipeCards recipes={recipes} onOpen={onOpen} renderActions={() => null} onTagClick={onTagClick} onToggleSelect={vi.fn()} />
+    );
+    expect(screen.queryByRole('button', { name: tr('recipes.tagFilter.showAria', { tag: 'Sweet' }) })).toBeNull();
+    expect(screen.getByText('Sweet')).toBeInTheDocument();
+  });
+
   it('renders one card per recipe with its details', () => {
     renderWithProviders(
       <RecipeCards recipes={recipes} onOpen={vi.fn()} renderActions={(r) => <button>{`Delete ${r.title}`}</button>} />
@@ -61,10 +81,10 @@ describe('RecipeCards', () => {
     expect(screen.queryByText('Flour, Milk')).toBeNull();
     expect(screen.getByText(tr('recipes.chip.time', { minutes: 15 }))).toBeInTheDocument();
     expect(screen.getByText(tr('recipes.chip.portions', { count: 2 }))).toBeInTheDocument();
-    expect(screen.getByText('quick')).toBeInTheDocument();
+    expect(screen.getByText('Quick')).toBeInTheDocument();
     expect(screen.queryByText('fourth')).toBeNull();
     expect(screen.getByRole('img', { name: 'Salad' })).toHaveAttribute('src', recipes[1].imageUrl);
-    expect(screen.getByText('fresh')).toBeInTheDocument();
+    expect(screen.getByText('Fresh')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Delete Salad' })).toBeInTheDocument();
   });
 
@@ -103,9 +123,9 @@ describe('RecipeCards', () => {
     const [pancakes, salad] = screen.getAllByRole('article');
     const placeholder = within(pancakes).getByTestId('recipe-cover-placeholder');
     expect(within(pancakes).queryByRole('img', { name: 'Pancakes' })).toBeNull();
-    // The overlay with tags and badges sits on the placeholder exactly like on a photo.
+    // The badges sit on the placeholder exactly like on a photo; tags are laid over the same cover.
     const cover = placeholder.parentElement as HTMLElement;
-    expect(within(cover).getByText('breakfast')).toBeInTheDocument();
+    expect(within(pancakes).getByText('Breakfast')).toBeInTheDocument();
     expect(within(cover).getByText(tr('recipes.chip.time', { minutes: 15 }))).toBeInTheDocument();
     expect(within(salad).queryByTestId('recipe-cover-placeholder')).toBeNull();
     expect(within(salad).getByRole('img', { name: 'Salad' }).parentElement?.className).toBe(cover.className);

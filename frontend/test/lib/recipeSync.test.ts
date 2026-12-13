@@ -257,6 +257,40 @@ describe('recipeSync', () => {
       expect(await ops()).toEqual([{ kind: 'create', recipeId: local.id }]);
     });
 
+    it('queues a recipe linking to one not on the server yet and sends it with the server id', async () => {
+      // Steak's change is older than the recipe it links to, so it is queued first and has to wait.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2024-01-02T00:00:00.000Z'));
+      setOnline(false);
+      const fries = await saveRecipe('u1', values('Fries'));
+      vi.restoreAllMocks();
+      vi.setSystemTime(new Date('2024-01-01T00:00:00.000Z'));
+      const steak: RecipeValues = {
+        ...values('Steak'),
+        servedWith: [
+          { recipeId: fries.recipe.id, title: 'Fries' },
+          { url: 'https://example.com/sauce', title: 'Sauce' },
+        ],
+      };
+      const fetchMock = stubFetch((_url, init) => {
+        const body = JSON.parse(String(init.body)) as RecipeValues;
+        return ok(server(body.title === 'Fries' ? 'r9' : 'r10', body.title), 201);
+      });
+
+      const result = await saveRecipe('u1', steak);
+      vi.useRealTimers();
+      expect((await getOutbox('u1')).map((op) => op.kind === 'create' && op.values.title)).toEqual(['Steak', 'Fries']);
+      await flushOutbox('u1');
+
+      expect(result.queued).toBe(true);
+      const posts = fetchCalls(fetchMock, 'POST', '/api/recipes');
+      expect(posts.map((call) => (call.body as RecipeValues).title)).toEqual(['Fries', 'Steak']);
+      expect((posts[1].body as RecipeValues).servedWith).toEqual([
+        { recipeId: 'r9', title: 'Fries' },
+        { url: 'https://example.com/sauce', title: 'Sauce' },
+      ]);
+    });
+
     it('throws server rejections to the caller', async () => {
       stubFetch(() => jsonResponse({ success: false, error: 'Title is required' }, 400));
       await expect(saveRecipe('u1', values(''))).rejects.toMatchObject({

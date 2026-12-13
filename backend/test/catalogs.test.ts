@@ -13,6 +13,7 @@ import {
   rememberIngredientNames,
 } from '../src/ingredientCatalog.js';
 import { forgetTag, listTags, rememberTags, seedTagsFromRecipes } from '../src/tagCatalog.js';
+import { forgetUnit, listUnits, rememberUnits, seedUnitsFromRecipes } from '../src/unitCatalog.js';
 import { db, insertRecipeRow } from './helpers.js';
 
 beforeAll(async () => {
@@ -20,7 +21,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  db().exec('DELETE FROM ingredient_catalog; DELETE FROM tag_catalog; DELETE FROM recipes;');
+  db().exec('DELETE FROM ingredient_catalog; DELETE FROM tag_catalog; DELETE FROM unit_catalog; DELETE FROM recipes;');
 });
 
 describe('catalogNameKey', () => {
@@ -70,7 +71,7 @@ describe('nameCatalog', () => {
   });
 });
 
-describe('ingredient and tag catalogs', () => {
+describe('ingredient, tag and unit catalogs', () => {
   it('are stored separately', () => {
     rememberIngredientNames(db(), 'u1', ['Flour']);
     rememberTags(db(), 'u1', ['Vegan']);
@@ -83,6 +84,12 @@ describe('ingredient and tag catalogs', () => {
     expect(forgetIngredientName(db(), 'u1', 'Vegan')).toBe(false);
     expect(forgetTag(db(), 'u1', 'Vegan')).toBe(true);
     expect(forgetIngredientName(db(), 'u1', 'flour')).toBe(true);
+
+    rememberUnits(db(), 'u1', ['g', 'Tbsp']);
+    expect(listUnits(db(), 'u1')).toEqual(['g', 'Tbsp']);
+    expect(listIngredientNames(db(), 'u1')).toEqual([]);
+    expect(forgetUnit(db(), 'u1', 'TBSP')).toBe(true);
+    expect(listUnits(db(), 'u1')).toEqual(['g']);
   });
 });
 
@@ -101,5 +108,31 @@ describe('seedTagsFromRecipes', () => {
 
     expect(listTags(db(), 'u1')).toEqual(['Dinner', 'Existing', 'Quick', 'Vegan']);
     expect(listTags(db(), 'u2')).toEqual(['Soup']);
+  });
+});
+
+describe('seedUnitsFromRecipes', () => {
+  const addIngredient = (id: string, recipeId: string, unit: string) =>
+    db()
+      .prepare('INSERT INTO ingredients (id, recipe_id, name, amount, unit) VALUES (?, ?, ?, 1, ?)')
+      .run(id, recipeId, 'x', unit);
+
+  it("adds units used in each user's recipes, skipping blank units and ownerless recipes", () => {
+    insertRecipeRow({ id: 'r1', userId: 'u1' });
+    insertRecipeRow({ id: 'r2', userId: 'u2' });
+    insertRecipeRow({ id: 'r3', userId: null });
+    addIngredient('i1', 'r1', 'g');
+    addIngredient('i2', 'r1', 'G');
+    addIngredient('i3', 'r1', '  ');
+    addIngredient('i4', 'r1', 'tbsp');
+    addIngredient('i5', 'r2', 'ml');
+    addIngredient('i6', 'r3', 'cup');
+    rememberUnits(db(), 'u1', ['pinch']);
+
+    seedUnitsFromRecipes(db());
+    seedUnitsFromRecipes(db());
+
+    expect(listUnits(db(), 'u1')).toEqual(['g', 'pinch', 'tbsp']);
+    expect(listUnits(db(), 'u2')).toEqual(['ml']);
   });
 });

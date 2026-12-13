@@ -13,6 +13,9 @@ import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 
 export type LocalIngredient = { id: string; name: string; amount: number; unit: string };
 
+/** A "serve with" link: another recipe of the user, or an external page. */
+export type ServedWithLink = { recipeId: string; title: string } | { url: string; title: string };
+
 export type LocalRecipe = {
   id: string;
   title: string;
@@ -26,6 +29,7 @@ export type LocalRecipe = {
   videoUrl?: string;
   imageUrl?: string;
   sourceUrl?: string;
+  servedWith?: ServedWithLink[];
   createdAt?: string;
   updatedAt?: string;
   /** True while the device has a change for this recipe the server has not seen yet. */
@@ -45,6 +49,7 @@ export type RecipeValues = {
   videoUrl?: string;
   imageUrl?: string;
   sourceUrl?: string;
+  servedWith?: ServedWithLink[];
 };
 
 /**
@@ -207,6 +212,7 @@ function toLocalRecipe(
     videoUrl: values.videoUrl,
     imageUrl: values.imageUrl,
     sourceUrl: values.sourceUrl,
+    servedWith: values.servedWith,
     createdAt,
     updatedAt,
     pending: true,

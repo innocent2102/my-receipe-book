@@ -17,7 +17,15 @@ html.dark body {
 }
 
 body {
-  font-family: var(--font-body), Inter, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-app), 'Plus Jakarta Sans', 'Segoe UI', Roboto, sans-serif;
+}
+
+/* Browsers give form controls their own system font; keep the app font everywhere. */
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
 }
 
 /* Printing a recipe: only the text-only copy from RecipePrintView is printed. */

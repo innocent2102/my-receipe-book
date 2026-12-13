@@ -12,6 +12,7 @@ import {
   isLocalRecipeId,
   notifyLocalChanges,
   removeLocalRecipes,
+  resolveSyncedId,
   saveLocalRecipe,
   type LocalRecipe,
   type OutboxOp,
@@ -76,9 +77,33 @@ async function fetchServerRecipe(id: string): Promise<LocalRecipe | null> {
 const serverIsNewer = (server: LocalRecipe, op: OutboxOp) =>
   Boolean(server.updatedAt && server.updatedAt > op.editedAt);
 
+/**
+ * Points "serve with" links at the server ids of recipes created offline. `unresolved`
+ * tells whether a linked recipe still exists only on this device.
+ */
+async function withSyncedLinks(
+  userId: string,
+  values: RecipeValues
+): Promise<{ values: RecipeValues; unresolved: boolean }> {
+  if (!values.servedWith?.some((link) => 'recipeId' in link && isLocalRecipeId(link.recipeId))) {
+    return { values, unresolved: false };
+  }
+  let unresolved = false;
+  const servedWith = await Promise.all(
+    values.servedWith.map(async (link) => {
+      if (!('recipeId' in link) || !isLocalRecipeId(link.recipeId)) return link;
+      const syncedId = await resolveSyncedId(userId, link.recipeId);
+      if (!syncedId) unresolved = true;
+      return syncedId ? { ...link, recipeId: syncedId } : link;
+    })
+  );
+  return { values: { ...values, servedWith }, unresolved };
+}
+
 async function deliver(userId: string, op: OutboxOp): Promise<void> {
   if (op.kind === 'create') {
-    const json = await request<LocalRecipe>('/api/recipes', jsonInit('POST', op.values));
+    const { values } = await withSyncedLinks(userId, op.values);
+    const json = await request<LocalRecipe>('/api/recipes', jsonInit('POST', values));
     if (!json.data) throw new RequestError(500);
     await completeCreate(userId, op, json.data);
     return;
@@ -98,7 +123,8 @@ async function deliver(userId: string, op: OutboxOp): Promise<void> {
   }
 
   if (op.kind === 'update') {
-    const json = await request<LocalRecipe>(recipeUrl(op.recipeId), jsonInit('PUT', op.values));
+    const { values } = await withSyncedLinks(userId, op.values);
+    const json = await request<LocalRecipe>(recipeUrl(op.recipeId), jsonInit('PUT', values));
     await completeOp(userId, op);
     if (json.data) await applyServerRecipe(userId, json.data);
   } else {
@@ -111,17 +137,35 @@ async function deliver(userId: string, op: OutboxOp): Promise<void> {
   }
 }
 
+/** Local ids of queued creates this change links to as "serve with" (other than itself). */
+const linkedQueuedCreates = (op: OutboxOp, queuedCreates: Set<string>) =>
+  op.kind === 'delete'
+    ? false
+    : (op.values.servedWith ?? []).some(
+        (link) => 'recipeId' in link && link.recipeId !== op.recipeId && queuedCreates.has(link.recipeId)
+      );
+
 async function replay(userId: string): Promise<void> {
-  for (const op of await getOutbox(userId)) {
-    try {
-      await deliver(userId, op);
-    } catch (error) {
-      // Still unreachable: keep this and everything after it for the next attempt.
-      if (isTransient(error)) return;
-      // Rejected for good (e.g. invalid data): drop it so it cannot block the queue.
-      await completeOp(userId, op);
-      if (op.kind === 'create') await removeLocalRecipes(userId, [op.recipeId]);
+  let pending = await getOutbox(userId);
+  const queuedCreates = new Set(pending.filter((op) => op.kind === 'create').map((op) => op.recipeId));
+  while (pending.length > 0) {
+    // Changes linking to a recipe whose create is still queued wait until it has a server id.
+    // When nothing can go ahead (recipes linking to each other), send in order anyway.
+    const ready = pending.filter((op) => !linkedQueuedCreates(op, queuedCreates));
+    const batch = ready.length > 0 ? ready : pending.slice(0, 1);
+    for (const op of batch) {
+      try {
+        await deliver(userId, op);
+      } catch (error) {
+        // Still unreachable: keep this and everything after it for the next attempt.
+        if (isTransient(error)) return;
+        // Rejected for good (e.g. invalid data): drop it so it cannot block the queue.
+        await completeOp(userId, op);
+        if (op.kind === 'create') await removeLocalRecipes(userId, [op.recipeId]);
+      }
+      queuedCreates.delete(op.recipeId);
     }
+    pending = pending.filter((op) => !batch.includes(op));
   }
 }
 
@@ -179,14 +223,18 @@ export async function saveRecipe(
   values: RecipeValues,
   id?: string
 ): Promise<SaveResult> {
+  const synced = await withSyncedLinks(userId, values);
+  // A link to a recipe not on the server yet must wait in the queue behind that recipe.
   const direct =
-    isOnlineNow() && (!id || (!isLocalRecipeId(id) && !(await hasPendingChange(userId, id))));
+    isOnlineNow() &&
+    !synced.unresolved &&
+    (!id || (!isLocalRecipeId(id) && !(await hasPendingChange(userId, id))));
 
   if (direct) {
     try {
       const json = id
-        ? await request<LocalRecipe>(recipeUrl(id), jsonInit('PUT', values))
-        : await request<LocalRecipe>('/api/recipes', jsonInit('POST', values));
+        ? await request<LocalRecipe>(recipeUrl(id), jsonInit('PUT', synced.values))
+        : await request<LocalRecipe>('/api/recipes', jsonInit('POST', synced.values));
       const recipe = json.data ? await applyServerRecipe(userId, json.data) : { id: id ?? '', ...values };
       return { recipe: recipe as LocalRecipe, queued: false };
     } catch (error) {
@@ -213,6 +261,7 @@ export function recipeValuesOf(recipe: LocalRecipe): RecipeValues {
     videoUrl: recipe.videoUrl,
     imageUrl: recipe.imageUrl,
     sourceUrl: recipe.sourceUrl,
+    servedWith: recipe.servedWith,
   };
 }
 

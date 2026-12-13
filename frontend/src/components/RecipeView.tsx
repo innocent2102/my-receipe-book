@@ -11,11 +11,19 @@ import ScheduleIcon from '@mui/icons-material/Schedule';
 import LocalFireDepartmentIcon from '@mui/icons-material/LocalFireDepartmentOutlined';
 import TimerIcon from '@mui/icons-material/TimerOutlined';
 import RestaurantIcon from '@mui/icons-material/RestaurantOutlined';
+import RestaurantMenuIcon from '@mui/icons-material/RestaurantMenu';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import NextLink from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import { youTubeEmbedUrl } from '../lib/youtube';
 import { recipeCoverUrl } from '../lib/recipeImage';
 import { addPhotoButtonSx } from './RecipeCards';
 import { useTranslation } from '../i18n/LanguageProvider';
+import { capitalize } from '../lib/text';
+import { formatIngredientAmount, isConvertibleUnit } from '../lib/measurement';
+import { useDisplaySystem } from '../lib/measurementPreference';
+import { MeasurementSystemToggle } from './MeasurementSystemToggle';
 
 export type RecipeViewIngredient = {
   id?: string;
@@ -37,6 +45,7 @@ export type RecipeViewData = {
   videoUrl?: string;
   sourceUrl?: string;
   imageUrl?: string;
+  servedWith?: ({ recipeId: string; title: string } | { url: string; title: string })[];
 };
 
 const sectionTitleSx = { fontWeight: 700, mb: 0.5 } as const;
@@ -44,16 +53,20 @@ const sectionTitleSx = { fontWeight: 700, mb: 0.5 } as const;
 /**
  * Recipe body shared by the detail page and public share links. Ticking off
  * ingredients and steps is a cooking aid only, kept in local state. `onAddImage` (owner
- * only) turns the missing photo into a quick "Add photo" prompt.
+ * only) turns the missing photo into a quick "Add photo" prompt. `recipeHref` makes
+ * "serve with" recipes clickable; share links leave it out, as the viewer cannot open
+ * the owner's other recipes.
  */
 export function RecipeView({
   recipe,
   actions,
   onAddImage,
+  recipeHref,
 }: {
   recipe: RecipeViewData;
   actions?: ReactNode;
   onAddImage?: () => void;
+  recipeHref?: (id: string) => string;
 }) {
   const { locale, t, tPlural } = useTranslation();
   const [readyIngredients, setReadyIngredients] = useState<Set<number>>(new Set());
@@ -86,7 +99,8 @@ export function RecipeView({
   const canScale = baseServings != null && Number.isSafeInteger(baseServings) && baseServings > 0;
   const servingCount = canScale ? selectedServings ?? baseServings : null;
   const scale = servingCount != null && baseServings != null ? servingCount / baseServings : 1;
-  const amountFormat = new Intl.NumberFormat(locale, { maximumSignificantDigits: 8, useGrouping: false });
+  const [displaySystem] = useDisplaySystem();
+  const hasConvertibleAmounts = ingredients.some((ing) => ing.amount > 0 && isConvertibleUnit(ing.unit));
   const changeServings = (offset: number) => {
     if (baseServings == null) return;
     setSelectedServings((selected) =>
@@ -97,6 +111,7 @@ export function RecipeView({
   const videoEmbedUrl = recipe.videoUrl ? youTubeEmbedUrl(recipe.videoUrl) : null;
   const coverUrl = recipeCoverUrl(recipe);
   const hasImage = coverUrl !== undefined;
+  const servedWith = recipe.servedWith ?? [];
 
   const stats = [
     recipe.prepTime != null
@@ -244,47 +259,51 @@ export function RecipeView({
               </Typography>
             ) : null}
           </Box>
-          {servingCount != null && ingredients.length > 0 ? (
-            <Paper
-              role="group"
-              aria-label={t('detail.stat.servings')}
-              sx={{ display: 'flex', alignItems: 'center', gap: 1, borderRadius: 6, p: 0.5 }}
-            >
-              <IconButton
-                aria-label={t('detail.decreaseServings')}
-                disabled={servingCount <= 1}
-                onClick={() => changeServings(-1)}
+          <Stack direction="row" alignItems="center" flexWrap="wrap" useFlexGap gap={1}>
+            {hasConvertibleAmounts ? <MeasurementSystemToggle /> : null}
+            {servingCount != null && ingredients.length > 0 ? (
+              <Paper
+                role="group"
+                aria-label={t('detail.stat.servings')}
+                sx={{ display: 'flex', alignItems: 'center', gap: 1, borderRadius: 6, p: 0.5 }}
               >
-                <RemoveIcon />
-              </IconButton>
-              <Typography component="output" variant="body2" sx={{ fontWeight: 700 }}>
-                {tPlural('detail.servingCount', servingCount, { count: servingCount.toLocaleString(locale) })}
-              </Typography>
-              <IconButton
-                aria-label={t('detail.increaseServings')}
-                disabled={servingCount >= Number.MAX_SAFE_INTEGER}
-                onClick={() => changeServings(1)}
-              >
-                <AddIcon />
-              </IconButton>
-            </Paper>
-          ) : null}
+                <IconButton
+                  aria-label={t('detail.decreaseServings')}
+                  disabled={servingCount <= 1}
+                  onClick={() => changeServings(-1)}
+                >
+                  <RemoveIcon />
+                </IconButton>
+                <Typography component="output" variant="body2" sx={{ fontWeight: 700 }}>
+                  {tPlural('detail.servingCount', servingCount, { count: servingCount.toLocaleString(locale) })}
+                </Typography>
+                <IconButton
+                  aria-label={t('detail.increaseServings')}
+                  disabled={servingCount >= Number.MAX_SAFE_INTEGER}
+                  onClick={() => changeServings(1)}
+                >
+                  <AddIcon />
+                </IconButton>
+              </Paper>
+            ) : null}
+          </Stack>
         </Stack>
         {ingredients.length > 0 ? (
           <Paper sx={{ overflow: 'hidden' }}>
             {ingredients.map((ing, index) => {
               const ready = readyIngredients.has(index);
-              const quantity = ing.amount ? amountFormat.format(ing.amount * scale) : '';
-              const amount = [quantity, ing.unit || '']
-                .map((part) => String(part).trim())
-                .filter((part) => part !== '')
-                .join(' ');
+              const amount = formatIngredientAmount(
+                { amount: ing.amount ? ing.amount * scale : 0, unit: ing.unit },
+                displaySystem,
+                locale,
+                t
+              );
               return (
                 <ButtonBase
                   key={ing.id ?? `${ing.name}-${index}`}
                   role="checkbox"
                   aria-checked={ready}
-                  aria-label={t('detail.ingredientTickAria', { name: ing.name })}
+                  aria-label={t('detail.ingredientTickAria', { name: capitalize(ing.name) })}
                   onClick={() => toggle(setReadyIngredients, index)}
                   sx={{
                     width: '100%',
@@ -311,7 +330,7 @@ export function RecipeView({
                       color: ready ? 'text.secondary' : 'text.primary',
                     }}
                   >
-                    {ing.name}
+                    {capitalize(ing.name)}
                   </Typography>
                   {amount ? (
                     <Typography
@@ -366,7 +385,6 @@ export function RecipeView({
                       display: 'grid',
                       placeItems: 'center',
                       fontWeight: 700,
-                      fontFamily: 'var(--font-headline)',
                       bgcolor: (theme) => alpha(theme.palette.primary.main, 0.15),
                       color: 'primary.main',
                     }}
@@ -404,10 +422,67 @@ export function RecipeView({
         </Box>
       ) : null}
 
+      {servedWith.length > 0 ? (
+        <Box>
+          <Typography variant="h6" component="h2" sx={{ ...sectionTitleSx, mb: 1.5 }}>
+            {t('detail.servedWith')}
+          </Typography>
+          <Paper component="ul" sx={{ overflow: 'hidden', p: 0, m: 0, listStyle: 'none' }}>
+            {servedWith.map((link, index) => {
+              const external = 'url' in link;
+              const href = external ? link.url : recipeHref?.(link.recipeId);
+              const rowSx = {
+                display: 'flex',
+                alignItems: 'center',
+                gap: 1.5,
+                px: 2,
+                py: 1.5,
+                color: 'text.primary',
+                textDecoration: 'none',
+              } as const;
+              const content = (
+                <>
+                  {external ? (
+                    <OpenInNewIcon color="primary" />
+                  ) : (
+                    <RestaurantMenuIcon color="primary" />
+                  )}
+                  <Typography sx={{ flex: 1, minWidth: 0, fontWeight: 500, overflowWrap: 'anywhere' }}>
+                    {link.title}
+                  </Typography>
+                  {href && !external ? <ChevronRightIcon sx={{ color: 'text.disabled' }} /> : null}
+                </>
+              );
+              return (
+                <Box
+                  component="li"
+                  key={external ? `url:${link.url}` : `recipe:${link.recipeId}`}
+                  sx={{ borderTop: index === 0 ? 0 : 1, borderColor: 'divider' }}
+                >
+                  {href ? (
+                    <Link
+                      {...(external
+                        ? { href, target: '_blank', rel: 'noopener noreferrer nofollow' }
+                        : { component: NextLink, href })}
+                      underline="none"
+                      sx={{ ...rowSx, '&:hover': { bgcolor: 'action.hover' } }}
+                    >
+                      {content}
+                    </Link>
+                  ) : (
+                    <Box sx={rowSx}>{content}</Box>
+                  )}
+                </Box>
+              );
+            })}
+          </Paper>
+        </Box>
+      ) : null}
+
       {recipe.tags && recipe.tags.length > 0 ? (
         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
           {recipe.tags.map((tag) => (
-            <Chip key={tag} size="small" color="primary" label={`#${tag}`} />
+            <Chip key={tag} size="small" color="primary" label={`#${capitalize(tag)}`} />
           ))}
         </Stack>
       ) : null}

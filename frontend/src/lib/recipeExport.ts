@@ -9,6 +9,12 @@ export type ExportIngredient = {
   unit: string;
 };
 
+/**
+ * Recipe links are stored by title, since ids differ between installs; the import
+ * matches them against the recipes in the same file and then the user's own recipes.
+ */
+export type ExportServedWith = { recipe: string } | { url: string; title?: string };
+
 export type ExportRecipe = {
   title: string;
   description?: string;
@@ -20,6 +26,7 @@ export type ExportRecipe = {
   tags?: string[];
   videoUrl?: string;
   imageUrl?: string;
+  servedWith?: ExportServedWith[];
 };
 
 export type RecipeExportFile = {
@@ -40,7 +47,15 @@ type SourceRecipe = {
   tags?: string[];
   videoUrl?: string;
   imageUrl?: string;
+  servedWith?: ({ recipeId: string; title: string } | { url: string; title: string })[];
 };
+
+function toExportServedWith(link: NonNullable<SourceRecipe['servedWith']>[number]): ExportServedWith {
+  if ('url' in link) {
+    return link.title && link.title !== link.url ? { url: link.url, title: link.title } : { url: link.url };
+  }
+  return { recipe: link.title };
+}
 
 /** Strips ids/ownership/timestamps so the file is portable across accounts. */
 export function toExportRecipe(recipe: SourceRecipe): ExportRecipe {
@@ -61,6 +76,9 @@ export function toExportRecipe(recipe: SourceRecipe): ExportRecipe {
     // Uploaded photos live behind a local id, which means nothing on another install;
     // only absolute addresses survive the round trip.
     ...(/^https?:\/\//i.test(recipe.imageUrl ?? '') ? { imageUrl: recipe.imageUrl } : {}),
+    ...(recipe.servedWith && recipe.servedWith.length > 0
+      ? { servedWith: recipe.servedWith.map(toExportServedWith) }
+      : {}),
   };
 }
 

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from '../i18n/LanguageProvider';
 import { recipePdfContent, type RecipePdfSource } from '../lib/recipePdf';
+import { useDisplaySystem } from '../lib/measurementPreference';
 
 /**
  * Text-only copy of the recipe used when the page is printed. It is rendered straight into
@@ -12,11 +13,12 @@ import { recipePdfContent, type RecipePdfSource } from '../lib/recipePdf';
  */
 export function RecipePrintView({ recipe }: { recipe: RecipePdfSource }) {
   const { t, locale } = useTranslation();
+  const [system] = useDisplaySystem();
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   if (!mounted) return null;
 
-  const content = recipePdfContent(recipe, t, locale);
+  const content = recipePdfContent(recipe, t, locale, system);
   return createPortal(
     <article className="recipe-print" data-testid="recipe-print" aria-hidden="true">
       <h1>{content.title}</h1>

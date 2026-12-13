@@ -1,7 +1,9 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useOnline } from '@/lib/useOnline';
+import { createElement, type ReactNode } from 'react';
 import { useNameCatalog } from '@/lib/useNameCatalog';
+import { LanguageProvider, useTranslation } from '@/i18n/LanguageProvider';
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status });
@@ -11,7 +13,14 @@ function setOnLine(value: boolean) {
   Object.defineProperty(window.navigator, 'onLine', { value, configurable: true });
 }
 
+function renderCatalog(endpoint: string, label: string) {
+  return renderHook(() => useNameCatalog(endpoint, label), {
+    wrapper: ({ children }: { children: ReactNode }) => createElement(LanguageProvider, null, children),
+  });
+}
+
 afterEach(() => {
+  localStorage.clear();
   setOnLine(true);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -43,18 +52,39 @@ describe('useOnline', () => {
 });
 
 describe('useNameCatalog', () => {
-  it('loads the catalog on mount', async () => {
+  it('loads the catalog in the app language once that language is known', async () => {
+    localStorage.setItem('recipe-book.locale', 'en');
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ success: true, data: ['Salt'] }));
     vi.stubGlobal('fetch', fetchMock);
-    const { result } = renderHook(() => useNameCatalog('/api/ingredients', 'ingredient'));
+    const { result } = renderCatalog('/api/ingredients', 'ingredient');
     await waitFor(() => expect(result.current.options).toEqual(['Salt']));
-    expect(fetchMock).toHaveBeenCalledWith('/api/ingredients', { cache: 'no-store' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith('/api/ingredients?locale=en', { cache: 'no-store' });
+  });
+
+  it('reloads the suggestions when the app language changes', async () => {
+    localStorage.setItem('recipe-book.locale', 'en');
+    const fetchMock = vi.fn(async (url: string) =>
+      jsonResponse({ success: true, data: url.endsWith('locale=pl') ? ['łyżka'] : ['tbsp'] })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const { result } = renderHook(
+      () => ({ catalog: useNameCatalog('/api/units', 'unit'), language: useTranslation() }),
+      {
+        wrapper: ({ children }: { children: ReactNode }) => createElement(LanguageProvider, null, children),
+      }
+    );
+    await waitFor(() => expect(result.current.catalog.options).toEqual(['tbsp']));
+
+    act(() => result.current.language.setLocale('pl'));
+    await waitFor(() => expect(result.current.catalog.options).toEqual(['łyżka']));
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/units?locale=pl', { cache: 'no-store' });
   });
 
   it('keeps an empty list when loading fails', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
-    const { result } = renderHook(() => useNameCatalog('/api/tags', 'tag'));
+    const { result } = renderCatalog('/api/tags', 'tag');
     await waitFor(() => expect(error).toHaveBeenCalled());
     expect(result.current.options).toEqual([]);
   });
@@ -62,7 +92,7 @@ describe('useNameCatalog', () => {
   it('ignores unsuccessful responses', async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ success: false }, 500));
     vi.stubGlobal('fetch', fetchMock);
-    const { result } = renderHook(() => useNameCatalog('/api/tags', 'tag'));
+    const { result } = renderCatalog('/api/tags', 'tag');
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(result.current.options).toEqual([]);
   });
@@ -78,7 +108,7 @@ describe('useNameCatalog', () => {
       return Promise.resolve(jsonResponse({ success: true, data: ['Salt'] }));
     });
     vi.stubGlobal('fetch', fetchMock);
-    const { result } = renderHook(() => useNameCatalog('/api/ingredients', 'ingredient'));
+    const { result } = renderCatalog('/api/ingredients', 'ingredient');
     await waitFor(() => expect(result.current.options).toEqual(['Salt']));
 
     let pending: Promise<void> = Promise.resolve();
@@ -98,7 +128,7 @@ describe('useNameCatalog', () => {
   it('remember skips blanks and case-insensitive duplicates', async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ success: true, data: ['Salt'] }));
     vi.stubGlobal('fetch', fetchMock);
-    const { result } = renderHook(() => useNameCatalog('/api/ingredients', 'ingredient'));
+    const { result } = renderCatalog('/api/ingredients', 'ingredient');
     await waitFor(() => expect(result.current.options).toEqual(['Salt']));
     await act(async () => {
       await result.current.remember('   ');
@@ -116,13 +146,13 @@ describe('useNameCatalog', () => {
       )
     );
     vi.stubGlobal('fetch', fetchMock);
-    const { result } = renderHook(() => useNameCatalog('/api/ingredients', 'ingredient'));
+    const { result } = renderCatalog('/api/ingredients', 'ingredient');
     await waitFor(() => expect(result.current.options).toHaveLength(2));
     await act(async () => {
       await result.current.forget('Sugar & spice');
     });
     expect(result.current.options).toEqual(['Salt']);
-    expect(fetchMock).toHaveBeenLastCalledWith('/api/ingredients?name=Sugar%20%26%20spice', {
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/ingredients?locale=en&name=Sugar%20%26%20spice', {
       method: 'DELETE',
     });
   });
@@ -134,7 +164,7 @@ describe('useNameCatalog', () => {
       .mockResolvedValueOnce(jsonResponse({ success: true, data: ['Salt'] }))
       .mockRejectedValue(new Error('offline'));
     vi.stubGlobal('fetch', fetchMock);
-    const { result } = renderHook(() => useNameCatalog('/api/tags', 'tag'));
+    const { result } = renderCatalog('/api/tags', 'tag');
     await waitFor(() => expect(result.current.options).toEqual(['Salt']));
     await act(async () => {
       await result.current.remember('Quick');

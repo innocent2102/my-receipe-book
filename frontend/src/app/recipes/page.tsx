@@ -25,6 +25,7 @@ import {
   ListItemIcon,
   ListItemText,
   Checkbox,
+  Chip,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -57,6 +58,12 @@ import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { useSession } from 'next-auth/react';
 import { downloadRecipeExport, exportDateStamp } from '../../lib/recipeExport';
 import { useTranslation } from '../../i18n/LanguageProvider';
+import { capitalize } from '../../lib/text';
+import {
+  saveRecipeListPosition,
+  takeRecipeListPosition,
+  type RecipeListPosition,
+} from '../../lib/recipeListPosition';
 import { OfflineIndicator } from '../../components/OfflineIndicator';
 import { isOnlineNow, useOnline } from '../../lib/useOnline';
 import {
@@ -81,6 +88,8 @@ import {
 } from '../../lib/useLocalUser';
 import { RecipeCards, ingredientNames, type RecipeSummary } from '../../components/RecipeCards';
 import { readSharedLink } from '../../lib/shareTarget';
+import { ListPagination } from '../../components/ListPagination';
+import { PAGE_SIZE_OPTIONS, usePageSize } from '../../lib/pageSize';
 
 const BULK_DELETE_PREVIEW = 5;
 
@@ -116,6 +125,7 @@ export default function RecipesPage() {
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [groceryTarget, setGroceryTarget] = useState<RecipeListItem | null>(null);
   const [plannerTarget, setPlannerTarget] = useState<RecipeListItem | null>(null);
   const [plannerNotice, setPlannerNotice] = useState<string | null>(null);
@@ -133,16 +143,79 @@ export default function RecipesPage() {
   const [bulkNotice, setBulkNotice] = useState<string | null>(null);
   const [sharedUrl, setSharedUrl] = useState<string | undefined>(undefined);
   const [shareNoLink, setShareNoLink] = useState(false);
+  const [pageSize, setPageSize] = usePageSize();
+  const [page, setPage] = useState(1);
+  const listTopRef = useRef<HTMLDivElement | null>(null);
+  /** Position saved when a recipe was opened/edited, held until the list is shown again. */
+  const pendingPosition = useRef<RecipeListPosition | null>(null);
 
-  /** All whitespace-separated terms must match, so extra words narrow the list. */
+  // Read after mount (not in the initial state) so server and client render the same markup.
+  useEffect(() => {
+    const saved = takeRecipeListPosition();
+    if (!saved) return;
+    pendingPosition.current = saved;
+    setSearch(saved.search);
+    setTagFilter(saved.tagFilter);
+    setPage(saved.page);
+  }, []);
+
+  /**
+   * All whitespace-separated terms must match, so extra words narrow the list.
+   * A tag picked from a card additionally keeps only recipes carrying exactly that tag.
+   */
   const filteredRecipes = useMemo(() => {
     const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    if (terms.length === 0) return recipes;
+    const tag = tagFilter?.trim().toLowerCase();
+    if (terms.length === 0 && !tag) return recipes;
     return recipes.filter((recipe) => {
+      if (tag && !(recipe.tags ?? []).some((name) => name.trim().toLowerCase() === tag)) return false;
       const haystack = searchHaystack(recipe);
       return terms.every((term) => haystack.includes(term));
     });
-  }, [recipes, search]);
+  }, [recipes, search, tagFilter]);
+  const filtering = Boolean(search.trim() || tagFilter);
+
+  // A new search, tag or page size starts again from the first page.
+  // While a saved position is being restored, keep its page instead.
+  useEffect(() => {
+    setPage(pendingPosition.current?.page ?? 1);
+  }, [search, tagFilter, pageSize]);
+
+  // Scroll back only once the cards are on screen, otherwise there is nothing to scroll to.
+  useEffect(() => {
+    const saved = pendingPosition.current;
+    if (!saved || loading) return;
+    pendingPosition.current = null;
+    if (saved.scrollY > 0) window.scrollTo(0, saved.scrollY);
+  }, [loading, recipes]);
+
+  /** Clamped so deleting the last recipes on the final page falls back to the previous one. */
+  const pageCount = Math.max(1, Math.ceil(filteredRecipes.length / pageSize));
+  const currentPage = Math.min(page, pageCount);
+  const pagedRecipes = useMemo(
+    () => filteredRecipes.slice((currentPage - 1) * pageSize, currentPage * pageSize),
+    [filteredRecipes, currentPage, pageSize]
+  );
+
+  const goToPage = (next: number) => {
+    setPage(next);
+    listTopRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  };
+
+  /** Leaves the list for a recipe page, remembering where the user was. */
+  const openRecipePage = (url: string) => {
+    saveRecipeListPosition({ search, tagFilter, page: currentPage, scrollY: window.scrollY });
+    router.push(url);
+  };
+
+  const clearFilters = () => {
+    setSearch('');
+    setTagFilter(null);
+  };
+
+  /** Clicking the active tag again removes the filter. */
+  const toggleTagFilter = (tag: string) =>
+    setTagFilter((current) => (current?.toLowerCase() === tag.toLowerCase() ? null : tag));
 
   /** Selected recipes that are still in the list, in list order. */
   const selectedRecipes = useMemo(
@@ -483,6 +556,46 @@ export default function RecipesPage() {
           }}
         />
 
+        {!loading && online ? (
+          <Paper
+            sx={{
+              mb: 3,
+              p: { xs: 2, sm: 2.5 },
+              display: 'flex',
+              alignItems: 'center',
+              gap: 2,
+              flexWrap: { xs: 'wrap', sm: 'nowrap' },
+            }}
+          >
+            <Box
+              sx={{
+                width: 48,
+                height: 48,
+                borderRadius: '50%',
+                bgcolor: 'background.elevated',
+                color: 'warning.main',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <AutoAwesomeIcon />
+            </Box>
+            <Box sx={{ flex: 1, minWidth: 200 }}>
+              <Typography variant="subtitle1" component="h2">
+                {t('recipes.inspire.title')}
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                {t('recipes.inspire.body')}
+              </Typography>
+            </Box>
+            <Button variant="outlined" startIcon={<AddLinkIcon />} onClick={() => setUrlImportOpen(true)}>
+              {t('recipes.inspire.cta')}
+            </Button>
+          </Paper>
+        ) : null}
+
         {!loading && recipes.length > 0 ? (
           <Box sx={{ mb: 3 }}>
             {usingOfflineCopy ? (
@@ -502,7 +615,6 @@ export default function RecipesPage() {
                   borderRadius: 4,
                   bgcolor: 'background.paper',
                   minHeight: 56,
-                  fontFamily: 'var(--font-headline)',
                 },
               }}
               InputProps={{
@@ -524,12 +636,22 @@ export default function RecipesPage() {
                 ) : null,
               }}
             />
+            {tagFilter ? (
+              <Chip
+                color="primary"
+                label={t('recipes.tagFilter.active', { tag: capitalize(tagFilter) })}
+                onDelete={() => setTagFilter(null)}
+                deleteIcon={<ClearIcon aria-label={t('recipes.tagFilter.clear')} />}
+                sx={{ mt: 1.5 }}
+              />
+            ) : null}
             <Stack
+              ref={listTopRef}
               direction="row"
               alignItems="center"
               justifyContent="space-between"
               spacing={2}
-              sx={{ mt: 3 }}
+              sx={{ mt: 3, scrollMarginTop: 96 }}
             >
               <Typography variant="overline" color="text.secondary" sx={{ lineHeight: 1.4 }}>
                 {t('recipes.collection')}
@@ -549,12 +671,11 @@ export default function RecipesPage() {
                     py: 0.5,
                     borderRadius: 9999,
                     bgcolor: 'background.elevated',
-                    fontFamily: 'var(--font-headline)',
                     fontWeight: 700,
                     color: 'primary.main',
                   }}
                 >
-                  {search.trim()
+                  {filtering
                     ? tPlural('recipes.search.results', filteredRecipes.length)
                     : tPlural('recipes.collectionCount', recipes.length)}
                 </Typography>
@@ -614,97 +735,71 @@ export default function RecipesPage() {
               {t('recipes.search.noResults.title')}
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-              {t('recipes.search.noResults.body', { query: search.trim() })}
+              {t('recipes.search.noResults.body', {
+                query: [search.trim(), tagFilter ? `#${tagFilter}` : ''].filter(Boolean).join(' '),
+              })}
             </Typography>
-            <Button variant="outlined" startIcon={<ClearIcon />} onClick={() => setSearch('')}>
+            <Button variant="outlined" startIcon={<ClearIcon />} onClick={clearFilters}>
               {t('recipes.search.clear')}
             </Button>
           </Paper>
         ) : (
-          <RecipeCards
-            recipes={filteredRecipes}
-            onOpen={(recipe) => router.push(`/recipes/${encodeURIComponent(recipe.id)}`)}
-            onToggleSelect={selecting ? toggleSelected : undefined}
-            selectedIds={selectedIds}
-            onAddImage={userId ? setImageTarget : undefined}
-            renderActions={(recipe) => (
-              <>
-                <IconButton
-                  aria-label={t('planner.addAria', { title: recipe.title })}
-                  onClick={() => setPlannerTarget(recipe)}
-                  disabled={deletingId !== null || !online || isLocalRecipeId(recipe.id)}
-                >
-                  <CalendarMonthIcon />
-                </IconButton>
-                <IconButton
-                  aria-label={t('grocery.addAria', { title: recipe.title })}
-                  onClick={() => setGroceryTarget(recipe)}
-                  disabled={deletingId !== null || !groceryCandidates(recipe).length}
-                >
-                  <ShoppingCartIcon />
-                </IconButton>
-                <IconButton
-                  aria-label={t('recipes.editAria', { title: recipe.title })}
-                  onClick={() => router.push(`/recipes/${encodeURIComponent(recipe.id)}/edit`)}
-                  disabled={deletingId !== null}
-                >
-                  <EditIcon />
-                </IconButton>
-                <IconButton
-                  aria-label={t('recipes.deleteAria', { title: recipe.title })}
-                  onClick={() => {
-                    setDeleteDialogError(null);
-                    setDeleteTarget(recipe);
-                  }}
-                  disabled={deletingId !== null}
-                  color="error"
-                >
-                  <DeleteIcon />
-                </IconButton>
-              </>
-            )}
-          />
+          <>
+            <RecipeCards
+              recipes={pagedRecipes}
+              onOpen={(recipe) => openRecipePage(`/recipes/${encodeURIComponent(recipe.id)}`)}
+              onToggleSelect={selecting ? toggleSelected : undefined}
+              selectedIds={selectedIds}
+              onAddImage={userId ? setImageTarget : undefined}
+              onTagClick={toggleTagFilter}
+              renderActions={(recipe) => (
+                <>
+                  <IconButton
+                    aria-label={t('planner.addAria', { title: recipe.title })}
+                    onClick={() => setPlannerTarget(recipe)}
+                    disabled={deletingId !== null || !online || isLocalRecipeId(recipe.id)}
+                  >
+                    <CalendarMonthIcon />
+                  </IconButton>
+                  <IconButton
+                    aria-label={t('grocery.addAria', { title: recipe.title })}
+                    onClick={() => setGroceryTarget(recipe)}
+                    disabled={deletingId !== null || !groceryCandidates(recipe).length}
+                  >
+                    <ShoppingCartIcon />
+                  </IconButton>
+                  <IconButton
+                    aria-label={t('recipes.editAria', { title: recipe.title })}
+                    onClick={() => openRecipePage(`/recipes/${encodeURIComponent(recipe.id)}/edit`)}
+                    disabled={deletingId !== null}
+                  >
+                    <EditIcon />
+                  </IconButton>
+                  <IconButton
+                    aria-label={t('recipes.deleteAria', { title: recipe.title })}
+                    onClick={() => {
+                      setDeleteDialogError(null);
+                      setDeleteTarget(recipe);
+                    }}
+                    disabled={deletingId !== null}
+                    color="error"
+                  >
+                    <DeleteIcon />
+                  </IconButton>
+                </>
+              )}
+            />
+            {filteredRecipes.length > PAGE_SIZE_OPTIONS[0] ? (
+              <ListPagination
+                page={currentPage}
+                pageSize={pageSize}
+                total={filteredRecipes.length}
+                onPageChange={goToPage}
+                onPageSizeChange={setPageSize}
+              />
+            ) : null}
+          </>
         )}
-
-        {!loading && online ? (
-          <Paper
-            sx={{
-              mt: 3,
-              p: { xs: 2, sm: 2.5 },
-              display: 'flex',
-              alignItems: 'center',
-              gap: 2,
-              flexWrap: { xs: 'wrap', sm: 'nowrap' },
-            }}
-          >
-            <Box
-              sx={{
-                width: 48,
-                height: 48,
-                borderRadius: '50%',
-                bgcolor: 'background.elevated',
-                color: 'warning.main',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
-              }}
-            >
-              <AutoAwesomeIcon />
-            </Box>
-            <Box sx={{ flex: 1, minWidth: 200 }}>
-              <Typography variant="subtitle1" component="h2">
-                {t('recipes.inspire.title')}
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                {t('recipes.inspire.body')}
-              </Typography>
-            </Box>
-            <Button variant="outlined" startIcon={<AddLinkIcon />} onClick={() => setUrlImportOpen(true)}>
-              {t('recipes.inspire.cta')}
-            </Button>
-          </Paper>
-        ) : null}
       </Container>
 
       {selecting ? (

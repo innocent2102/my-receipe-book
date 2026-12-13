@@ -44,21 +44,25 @@ import {
   type PendingOp,
 } from '../../lib/groceryOffline';
 import { useTranslation } from '../../i18n/LanguageProvider';
+import { capitalize } from '../../lib/text';
 
 const INGREDIENTS_CACHE_KEY = 'ingredients';
+const UNITS_CACHE_KEY = 'units';
 
 export default function GroceryPage() {
   const router = useRouter();
   const { status } = useSession();
-  const { t, tPlural } = useTranslation();
+  const { t, tPlural, locale, localeReady } = useTranslation();
   const online = useOnline();
   const signInRequired = useSignInRequired();
   const [items, setItems] = useState<GroceryItem[]>([]);
   const [queue, setQueue] = useState<PendingOp[]>([]);
   const [ingredientOptions, setIngredientOptions] = useState<string[]>([]);
+  const [unitOptions, setUnitOptions] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [newName, setNewName] = useState('');
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
   const [newAmount, setNewAmount] = useState<number | ''>('');
   const [newUnit, setNewUnit] = useState('');
   const syncing = useRef(false);
@@ -76,6 +80,7 @@ export default function GroceryPage() {
     setItems(readCachedItems());
     setQueue(readQueue());
     setIngredientOptions(readOffline<string[]>(INGREDIENTS_CACHE_KEY) ?? []);
+    setUnitOptions(readOffline<string[]>(UNITS_CACHE_KEY) ?? []);
     setLoading(false);
   }, []);
 
@@ -116,32 +121,41 @@ export default function GroceryPage() {
   }, [status, online, sync]);
 
   useEffect(() => {
-    if (status !== 'authenticated' || !online) return;
+    if (status !== 'authenticated' || !online || !localeReady) return;
 
     let cancelled = false;
 
-    const loadIngredientOptions = async () => {
+    /** Refreshes one suggestion list and keeps a copy for offline use. */
+    const loadOptions = async (
+      endpoint: string,
+      cacheKey: string,
+      apply: (options: string[]) => void,
+      label: string
+    ) => {
       try {
-        const res = await fetch('/api/ingredients', { cache: 'no-store' });
+        const res = await fetch(`${endpoint}?locale=${encodeURIComponent(locale)}`, {
+          cache: 'no-store',
+        });
         const json = (await res.json().catch(() => ({}))) as {
           success?: boolean;
           data?: string[];
         };
         if (!cancelled && res.ok && json.success && Array.isArray(json.data)) {
-          setIngredientOptions(json.data);
-          writeOffline(INGREDIENTS_CACHE_KEY, json.data);
+          apply(json.data);
+          writeOffline(cacheKey, json.data);
         }
       } catch (err) {
-        console.error('Error loading ingredient suggestions:', err);
+        console.error(`Error loading ${label} suggestions:`, err);
       }
     };
 
-    loadIngredientOptions();
+    void loadOptions('/api/ingredients', INGREDIENTS_CACHE_KEY, setIngredientOptions, 'ingredient');
+    void loadOptions('/api/units', UNITS_CACHE_KEY, setUnitOptions, 'unit');
 
     return () => {
       cancelled = true;
     };
-  }, [status, online]);
+  }, [status, online, locale, localeReady]);
 
   /** Single write path: update the local copy, queue the changes, then sync. */
   const enqueue = useCallback(
@@ -197,6 +211,8 @@ export default function GroceryPage() {
     setNewName('');
     setNewAmount('');
     setNewUnit('');
+    // Back to the name field so the next item can be typed straight away.
+    nameInputRef.current?.focus();
   };
 
   if (signInRequired) {
@@ -238,7 +254,7 @@ export default function GroceryPage() {
               onInputChange={(_event, value) => setNewName(value)}
               onChange={(_event, value) => setNewName(typeof value === 'string' ? value : '')}
               renderInput={(params) => (
-                <TextField {...params} size="small" label={t('grocery.itemName')} />
+                <TextField {...params} inputRef={nameInputRef} size="small" label={t('grocery.itemName')} />
               )}
             />
             <TextField
@@ -250,12 +266,18 @@ export default function GroceryPage() {
               sx={{ flex: { xs: 1, sm: '0 0 90px' } }}
               inputProps={{ step: 0.1 }}
             />
-            <TextField
-              size="small"
-              label={t('add.unit')}
+            <Autocomplete
+              freeSolo
+              autoHighlight
+              selectOnFocus
+              handleHomeEndKeys
+              options={unitOptions}
+              inputValue={newUnit}
               value={newUnit}
-              onChange={(e) => setNewUnit(e.target.value)}
-              sx={{ flex: { xs: 1, sm: '0 0 90px' } }}
+              sx={{ flex: { xs: 1, sm: '0 0 110px' } }}
+              onInputChange={(_event, value) => setNewUnit(value)}
+              onChange={(_event, value) => setNewUnit(typeof value === 'string' ? value : '')}
+              renderInput={(params) => <TextField {...params} size="small" label={t('add.unit')} />}
             />
             <IconButton
               type="submit"
@@ -382,7 +404,7 @@ export default function GroceryPage() {
                                 overflowWrap: 'anywhere',
                               }}
                             >
-                              {item.name}
+                              {capitalize(item.name)}
                             </Typography>
                             {amount ? (
                               <Typography

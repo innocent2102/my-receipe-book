@@ -152,6 +152,138 @@ describe('RecipesPage', () => {
       expect(screen.getByRole('searchbox')).toHaveValue('');
       expect(screen.getByRole('heading', { name: 'Pancakes' })).toBeInTheDocument();
     });
+
+    it('filters by a tag clicked on a card, together with the search', async () => {
+      const { user } = setup();
+      await loadedTitle();
+      const tagChip = () => screen.getByRole('button', { name: tr('recipes.tagFilter.showAria', { tag: 'Sweet' }) });
+
+      await user.click(tagChip());
+      expect(router.push).not.toHaveBeenCalled();
+      expect(screen.getByText(tr('recipes.tagFilter.active', { tag: 'Sweet' }))).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Pancakes' })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Tomato soup' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Plain water' })).not.toBeInTheDocument();
+      expect(screen.getByText(tr('recipes.search.results.one', { count: 1 }))).toBeInTheDocument();
+
+      // Clicking the active tag again removes the filter.
+      await user.click(tagChip());
+      expect(screen.queryByText(tr('recipes.tagFilter.active', { tag: 'Sweet' }))).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Plain water' })).toBeInTheDocument();
+
+      await user.click(tagChip());
+      await user.type(screen.getByRole('searchbox'), 'tomato');
+      expect(screen.getByText(tr('recipes.search.noResults.body', { query: 'tomato #sweet' }))).toBeInTheDocument();
+      const clearButtons = screen.getAllByRole('button', { name: tr('recipes.search.clear') });
+      await user.click(clearButtons[clearButtons.length - 1]);
+      expect(screen.getByRole('searchbox')).toHaveValue('');
+      expect(screen.getByRole('heading', { name: 'Tomato soup' })).toBeInTheDocument();
+      expect(screen.queryByText(tr('recipes.tagFilter.active', { tag: 'Sweet' }))).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: tr('recipes.tagFilter.showAria', { tag: 'Dinner' }) }));
+      expect(screen.queryByRole('heading', { name: 'Pancakes' })).not.toBeInTheDocument();
+      await user.click(screen.getByLabelText(tr('recipes.tagFilter.clear')));
+      expect(screen.getByRole('heading', { name: 'Pancakes' })).toBeInTheDocument();
+    });
+  });
+
+  describe('pagination', () => {
+    const many = Array.from({ length: 30 }, (_, index) => ({
+      id: `m${index + 1}`,
+      title: `Dish ${String(index + 1).padStart(2, '0')}`,
+      tags: index % 2 ? ['odd'] : ['even'],
+    }));
+    const setupMany = () =>
+      setup((url, init) => (url === '/api/recipes' && !init.method ? jsonResponse({ success: true, data: many }) : undefined));
+    const shownTitles = () => screen.getAllByRole('heading', { name: /^Dish / }).map((heading) => heading.textContent);
+    const range = (from: number, to: number, total: number) => tr('recipes.pagination.range', { from, to, total });
+    const perPage = () => screen.getByRole('combobox', { name: tr('recipes.pagination.perPage') });
+
+    it('shows one page at a time and moves between pages', async () => {
+      const { user } = setupMany();
+      await screen.findAllByRole('heading', { name: /^Dish / });
+
+      const firstPage = shownTitles();
+      expect(firstPage).toHaveLength(12);
+      expect(screen.getByText(range(1, 12, 30))).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: tr('recipes.pagination.page', { page: 3 }) }));
+      expect(shownTitles()).toHaveLength(6);
+      expect(screen.getByText(range(25, 30, 30))).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: tr('recipes.pagination.current', { page: 3 }) })).toHaveAttribute(
+        'aria-current'
+      );
+
+      await user.click(screen.getByRole('button', { name: tr('recipes.pagination.previous') }));
+      expect(screen.getByText(range(13, 24, 30))).toBeInTheDocument();
+      expect(shownTitles().some((title) => firstPage.includes(title))).toBe(false);
+    });
+
+    it('lets the user pick the page size, remembers it and starts again from the first page', async () => {
+      const { user, unmount } = setupMany();
+      await screen.findAllByRole('heading', { name: /^Dish / });
+      await user.click(screen.getByRole('button', { name: tr('recipes.pagination.page', { page: 2 }) }));
+
+      await user.click(perPage());
+      expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['12', '24', '48', '96']);
+      await user.click(screen.getByRole('option', { name: '24' }));
+
+      expect(shownTitles()).toHaveLength(24);
+      expect(screen.getByText(range(1, 24, 30))).toBeInTheDocument();
+      expect(window.localStorage.getItem('recipe-book.recipesPerPage')).toBe('24');
+
+      unmount();
+      setupMany();
+      await screen.findAllByRole('heading', { name: /^Dish / });
+      await waitFor(() => expect(shownTitles()).toHaveLength(24));
+    });
+
+    it('returns to the first page when the search or tag changes', async () => {
+      const { user } = setupMany();
+      await screen.findAllByRole('heading', { name: /^Dish / });
+      await user.click(screen.getByRole('button', { name: tr('recipes.pagination.page', { page: 3 }) }));
+
+      await user.type(screen.getByRole('searchbox'), 'dish');
+      expect(screen.getByText(range(1, 12, 30))).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: tr('recipes.pagination.page', { page: 2 }) }));
+      await user.click(screen.getAllByRole('button', { name: tr('recipes.tagFilter.showAria', { tag: 'Odd' }) })[0]);
+      expect(screen.getByText(range(1, 12, 15))).toBeInTheDocument();
+    });
+
+    it('returns to the same page, search and scroll position after editing a recipe', async () => {
+      const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+      vi.spyOn(window, 'scrollY', 'get').mockReturnValue(640);
+      const { user, unmount } = setupMany();
+      await screen.findAllByRole('heading', { name: /^Dish / });
+      await user.type(screen.getByRole('searchbox'), 'dish');
+      await user.click(screen.getByRole('button', { name: tr('recipes.pagination.page', { page: 2 }) }));
+      const title = shownTitles()[0]!;
+      await user.click(screen.getByRole('button', { name: tr('recipes.editAria', { title }) }));
+      expect(router.push).toHaveBeenCalledWith(`/recipes/${many.find((r) => r.title === title)!.id}/edit`);
+      unmount();
+
+      // Back on the list, e.g. via the recipe page's back button after saving.
+      const second = setupMany();
+      await waitFor(() => expect(screen.getByText(range(13, 24, 30))).toBeInTheDocument());
+      expect(screen.getByRole('searchbox')).toHaveValue('dish');
+      await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(0, 640));
+      second.unmount();
+
+      // The position is restored once; a later visit starts from the top again.
+      scrollTo.mockClear();
+      setupMany();
+      await screen.findAllByRole('heading', { name: /^Dish / });
+      expect(screen.getByText(range(1, 12, 30))).toBeInTheDocument();
+      expect(screen.getByRole('searchbox')).toHaveValue('');
+      expect(scrollTo).not.toHaveBeenCalled();
+    });
+
+    it('hides the controls when every recipe fits on the smallest page', async () => {
+      setup();
+      await loadedTitle();
+      expect(screen.queryByRole('navigation', { name: tr('recipes.pagination.label') })).not.toBeInTheDocument();
+    });
   });
 
   describe('deleting', () => {

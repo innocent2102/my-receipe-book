@@ -1,7 +1,9 @@
 import type { jsPDF } from 'jspdf';
 import type { TranslationKey } from '../i18n/translations';
+import { capitalize } from './text';
 import type { LocalRecipe } from './localDb';
 import { slugify } from './recipeExport';
+import { formatIngredientAmount, type DisplaySystem } from './measurement';
 
 export type RecipePdfSource = Pick<
   LocalRecipe,
@@ -20,7 +22,12 @@ export type RecipePdfContent = {
   source?: string;
 };
 
-export function recipePdfContent(recipe: RecipePdfSource, t: Translate, locale: string): RecipePdfContent {
+export function recipePdfContent(
+  recipe: RecipePdfSource,
+  t: Translate,
+  locale: string,
+  system: DisplaySystem = 'original'
+): RecipePdfContent {
   const minutes = (value: number) => t('detail.minutes', { minutes: value });
   const total =
     recipe.prepTime != null && recipe.cookTime != null ? recipe.prepTime + recipe.cookTime : null;
@@ -31,11 +38,10 @@ export function recipePdfContent(recipe: RecipePdfSource, t: Translate, locale: 
     recipe.servings != null ? `${t('detail.stat.servings')}: ${recipe.servings}` : null,
   ].filter((fact): fact is string => fact !== null);
 
-  const amountFormat = new Intl.NumberFormat(locale, { maximumSignificantDigits: 8, useGrouping: false });
   const ingredients = (recipe.ingredients ?? [])
     .filter((ing) => ing.name?.trim())
     .map((ing) =>
-      [ing.amount ? amountFormat.format(ing.amount) : '', ing.unit?.trim() ?? '', ing.name.trim()]
+      [formatIngredientAmount(ing, system, locale, t), capitalize(ing.name)]
         .filter(Boolean)
         .join(' ')
     );
@@ -118,11 +124,16 @@ export function renderRecipePdf(doc: jsPDF, content: RecipePdfContent) {
 }
 
 /** Builds a text-only A4 PDF of the recipe and downloads it. */
-export async function downloadRecipePdf(recipe: RecipePdfSource, t: Translate, locale: string): Promise<void> {
+export async function downloadRecipePdf(
+  recipe: RecipePdfSource,
+  t: Translate,
+  locale: string,
+  system: DisplaySystem = 'original'
+): Promise<void> {
   const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   await embedFonts(doc);
-  const content = recipePdfContent(recipe, t, locale);
+  const content = recipePdfContent(recipe, t, locale, system);
   doc.setProperties({ title: content.title });
   renderRecipePdf(doc, content);
   doc.save(`${slugify(content.title) || 'recipe'}.pdf`);

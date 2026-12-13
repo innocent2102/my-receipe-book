@@ -52,6 +52,7 @@ describe('LanguageProvider', () => {
     const { result } = renderHook(() => useTranslation(), { wrapper });
     await waitFor(() => expect(document.documentElement.lang).toBe('pl'));
     expect(result.current.locale).toBe('pl');
+    expect(result.current.localeReady).toBe(true);
   });
 
   it('switches language and persists the choice', async () => {

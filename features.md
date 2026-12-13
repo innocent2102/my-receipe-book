@@ -69,10 +69,34 @@ implementation so the list is easy to keep up to date.
   hovering the description shows it in full in a tooltip
   (`frontend/src/components/RecipeCards.tsx`, `frontend/src/app/recipes/page.tsx`).
 - **"New recipe" floating button** and an overflow (⋮) menu for link import, file import and
-  export; an "inspiration" banner invites you to import a recipe from a website.
+  export; an "inspiration" banner at the top of the list (above the search, shown while online)
+  invites you to import a recipe from a website.
 - **Search** across title, description, ingredient names and tags. Multiple words narrow the
   results (all terms must match), with a live result count, a clear button and a dedicated
   "no matching recipes" state.
+- **Tag filter**: clicking a tag chip on a recipe card keeps only recipes with exactly that tag
+  (case-insensitive), combined with the search. The active tag shows as a removable chip under
+  the search box; clicking the tag again also clears it. Tags are plain labels in selection mode
+  (`frontend/src/components/RecipeCards.tsx` `onTagClick`, `frontend/src/app/recipes/page.tsx`).
+- **List position kept**: opening or editing a recipe from the list saves the search, tag
+  filter, page and scroll offset in `sessionStorage` (`recipe-book.recipeListPosition`); the next
+  visit to the list (back button, or back from the recipe page after saving an edit) restores
+  them once, scrolling after the cards have loaded (`frontend/src/lib/recipeListPosition.ts`,
+  `frontend/src/app/recipes/page.tsx`).
+- **Capitalized ingredients and tags**: ingredient names and tags are shown with an upper-case
+  first letter (the rest as typed) on recipe cards, the recipe page, the form's tag chips, the
+  active tag filter, the grocery list, the "add to grocery list" dialog and the PDF export. This
+  is display-only — stored values, search, the tag filter and JSON export keep the original text
+  (`capitalize()` in `frontend/src/lib/text.ts`).
+- **Pagination** of the (filtered) recipe list in the browser: page numbers with first/previous/
+  next/last buttons, a "1–12 of 40" range and a per-page picker offering 12, 24, 48 or 96
+  recipes (multiples of the 2- and 3-column grid; default 12). The choice is remembered on the
+  device in `localStorage` (`recipe-book.recipesPerPage`). A new search, tag or page size
+  returns to page 1, changing page scrolls back to the top of the list, and the page is clamped
+  when deletions shrink the list. The controls are hidden when everything fits on 12 cards.
+  "Select all" in selection mode still selects every matching recipe, not just the current page
+  (`frontend/src/components/ListPagination.tsx`, `frontend/src/lib/pageSize.ts`,
+  `frontend/src/app/recipes/page.tsx`).
 - **Recipe detail view** with a hero photo, stat tiles (prep, cook, total time), large
   "Add to shopping list" and "Plan meal" buttons, and share / edit / export / download PDF / print in the header
   (`frontend/src/app/recipes/[id]/page.tsx`, `frontend/src/components/RecipeView.tsx`). Sections
@@ -80,11 +104,25 @@ implementation so the list is easy to keep up to date.
 - **Adjust servings while cooking** — for recipes with a saved serving count, use the plus and
   minus buttons in the ingredients section to scale quantities in the recipe detail and shared
   view. The selection is local to the view (`frontend/src/components/RecipeView.tsx`).
+- **Metric / US measurement units** — a compact Metric / US / Original pill switch next to the Ingredients
+  heading (and in Settings → Measurement units) shows amounts in the recipe's own units or converts them,
+  whatever system the recipe was written in. Conversion works on the scaled amount and is also
+  used by the PDF download and print. The choice is remembered on the device
+  (`frontend/src/lib/measurementPreference.ts`, `frontend/src/components/MeasurementSystemToggle.tsx`).
+  - **Normalization** (`frontend/src/lib/measurement.ts`): a data-driven unit registry maps English
+    and Polish spellings, case- and dot-insensitively (`Tbsp.`, `łyżki`, `gramów`, `fl oz`, `szt.`),
+    to a canonical unit with its dimension (mass, volume, count), system and size in grams or
+    millilitres. Adding a unit or spelling is one registry entry.
+  - **Conversion** picks a readable output unit (g/kg, ml/l; oz/lb, tsp/tbsp/cup/qt/gal) and rounds
+    for the kitchen: US amounts to fractions (`1 ⅛ lb`, `½ cup`), metric to what a scale or jug
+    shows (`455 g`). Unit labels follow the app language with Polish plural forms (`½ kubka`).
+  - Amounts already in the chosen system, spoons, counted units (clove, pinch, piece…) and unknown
+    units are left exactly as written. The switch is only shown when some amount can be converted.
 - **Download a recipe as PDF** — "Download PDF" in the recipe's ⋮ menu builds a text-only A4 PDF
   on the device with jsPDF (`frontend/src/lib/recipePdf.ts`): title, prep/cook/total time and
   servings, ingredients, numbered steps and the source link — no photo, video, description or tags.
   Noto Sans (`frontend/public/fonts/`, OFL) is embedded so Polish characters render correctly.
-  Amounts are for the recipe's saved servings.
+  Amounts are for the recipe's saved servings, in the measurement units chosen on the device.
 - **Print a recipe (text only)** — "Print" in the ⋮ menu (or the browser's own print / Ctrl+P)
   prints the same text as the PDF. `frontend/src/components/RecipePrintView.tsx` portals a hidden
   text-only copy (built with `recipePdfContent`) into `<body>`; the `@media print` rules in
@@ -94,6 +132,23 @@ implementation so the list is easy to keep up to date.
   another recipe; it also works on shared links.
 - **Add a recipe** — title, description, prep/cook time, servings, ingredients, step-by-step
   instructions, tags and an optional video link (`frontend/src/app/recipes/add/page.tsx`).
+  "Add ingredient" puts the new row at the top of the list and focuses its name field, and
+  "Add step" focuses the new step at the end, so you can type right away (`RecipeForm`
+  `addIngredient`/`addInstruction`).
+- **Serve with** — a recipe can recommend side dishes: links to other recipes in your collection
+  (picked from an autocomplete of your recipes, `useLinkableRecipes` in
+  `frontend/src/lib/useLocalUser.ts`) and/or external web pages with an optional name. Links are
+  one-way and shown in a "Serve with" section on the recipe page; recipe links open the linked
+  recipe, web links open in a new tab (`frontend/src/components/RecipeForm.tsx`,
+  `frontend/src/components/RecipeView.tsx`). Stored as JSON in `recipes.served_with`
+  (`backend/src/routes/recipes.ts` `normalizeServedWith`/`resolveServedWith`/`presentServedWith`):
+  up to 20 links, only http(s) URLs, and only recipes owned by the same user (never the recipe
+  itself). Linked recipe titles are looked up when reading, so renamed recipes show their new name
+  and deleted ones disappear. Shared links show linked recipes as plain text and a share copy keeps
+  only the web links. Recipes saved offline that link to a not-yet-synced recipe are queued, sent
+  after the linked recipe has been created, and the local id is swapped for the server id
+  (`withSyncedLinks` and `replay` in `frontend/src/lib/recipeSync.ts`).
+  The PDF/print views and website import don't include these links.
 - **Edit a recipe** — the same form pre-filled with the current values
   (`frontend/src/app/recipes/[id]/edit/page.tsx`, shared `frontend/src/components/RecipeForm.tsx`).
   Adding, editing and deleting also work offline and sync later (see *Offline support*).
@@ -121,6 +176,20 @@ implementation so the list is easy to keep up to date.
   (`backend/src/tagCatalog.ts`, table `tag_catalog`): autocomplete while typing a tag, new tags
   remembered when you save a recipe, case-insensitive de-duplication, and a ✕ to forget a
   suggestion. Tags already used by your recipes are back-filled into the catalog on startup.
+- **Per-user unit catalog** with the same behaviour for ingredient units
+  (`backend/src/unitCatalog.ts`, table `unit_catalog`, routes `backend/src/routes/units.ts`):
+  the unit field in the recipe form (`RecipeForm.tsx`) and on the shopping list
+  (`frontend/src/app/grocery/page.tsx`, cached offline under `units`) is an autocomplete. Units
+  are remembered when you save a recipe, add a shopping-list item, or leave the unit field in
+  the form, and a ✕ forgets a suggestion. Units already used by your recipes are back-filled on
+  startup.
+- **Starter suggestions** — every user has a built-in set of basic ingredients, units and tags
+  (`backend/src/catalogDefaults.ts`, in Polish and English). They are not copied into the user's
+  catalog: each catalog request sends the app language (`?locale=pl|en`, from `useNameCatalog`
+  and the shopping list once `localeReady` is set) and `listCatalog()` merges the starters of that
+  language with the user's own entries, without duplicates (own spelling wins). Switching the
+  language therefore switches the starter suggestions. Removing a starter with ✕ records it in
+  table `catalog_dismissed`, so it stays hidden in every language until it is typed again.
 
 ## Video
 
@@ -176,7 +245,8 @@ implementation so the list is easy to keep up to date.
   (`backend/src/routes/grocery.ts`, `frontend/src/app/grocery/page.tsx`).
 - **Add ingredients straight from a recipe** through a picker dialog where you select only the
   items you still need (`frontend/src/components/AddToGroceryDialog.tsx`).
-- **Add items manually**, with ingredient autocomplete.
+- **Add items manually**, with ingredient autocomplete. After adding, the cursor goes back to the
+  item name field so several items can be typed in a row (`frontend/src/app/grocery/page.tsx`).
 - **Item cards** split into "To buy" and "Bought" sections; tapping a card ticks it off, with the
   amount highlighted and bought items struck through.
 - **Automatic merging** — the same ingredient in the same unit becomes one line with summed
@@ -217,7 +287,9 @@ implementation so the list is easy to keep up to date.
 - **Export all recipes** to a portable JSON file with a date-stamped filename
   (`frontend/src/lib/recipeExport.ts`).
 - **Portable format** — ids, ownership and timestamps are stripped so a file can be imported
-  into any account.
+  into any account. "Serve with" links to other recipes are written by title (`{ "recipe": "Fries" }`);
+  on import they are matched to recipes in the same file first, then to your existing recipes
+  (case-insensitive), and dropped if nothing matches.
 - **Import from file** with validation: invalid JSON is reported, recipes without a title are
   skipped and counted, and up to 500 recipes can be imported at once. The import is
   all-or-nothing inside a single transaction.
@@ -409,7 +481,8 @@ AI features are flagged so they can later be sold as a subscription/payment add-
 - **Light and dark theme** built on `next-themes` — follows the system preference by default and
   remembers your manual choice. The design follows the Google Stitch "Cookbook" project: a warm
   "Culinary Nocturne" dark palette and a "Daylight Gourmet" light palette with paprika, herb and
-  amber accents, Plus Jakarta Sans headlines and Inter body text
+  amber accents. The whole app uses a single typeface, Plus Jakarta Sans, for headings, body text,
+  inputs and buttons alike (the PDF download embeds Noto Sans for Polish characters)
   (`frontend/src/theme/tokens.ts`, `frontend/src/theme/theme.ts`, `frontend/src/app/layout.tsx`).
 - **App navigation** — a sticky, frosted header with tabs for Recipes, Planner,
   Shopping list and Settings on desktop, and a bottom tab bar on phones
@@ -440,12 +513,15 @@ All backend routes require the proxy headers and operate on the current user onl
 | POST | `/api/recipes/from-url` | Build a recipe draft from a website link (AI fallback when configured; body `{ url, forceAi? }` - `forceAi` re-reads the page with AI; response `meta: { method, aiUsed, aiAvailable }`) |
 | POST | `/api/recipes/from-photo` | AI reads a recipe from a photo (raw JPEG/PNG/WebP/GIF body, max 10 MB, 5 per minute) and returns a draft; nothing is saved |
 | POST | `/api/recipes/image-suggestions` | Existing photos of a dish from its source page and an AI web search (body `{ title, description?, ingredients?, sourceUrl? }`, 5 per minute); returns `candidates: [{ imageUrl, pageUrl, pageTitle?, origin }]` and `meta: { aiUsed }`; nothing is saved |
-| GET | `/api/ingredients` | Known ingredient names, optional `q` filter |
-| POST | `/api/ingredients` | Remember a new ingredient name |
-| DELETE | `/api/ingredients` | Forget an ingredient name |
-| GET | `/api/tags` | Known tag names, optional `q` filter |
-| POST | `/api/tags` | Remember a new tag |
-| DELETE | `/api/tags` | Forget a tag |
+| GET | `/api/ingredients` | Known ingredient names, optional `q` filter; `locale` (`pl`/`en`) merges in the starter ingredients for that language |
+| POST | `/api/ingredients` | Remember a new ingredient name (optional `locale` for the returned list) |
+| DELETE | `/api/ingredients` | Forget an ingredient name, or hide a starter one (optional `locale`) |
+| GET | `/api/tags` | Known tag names, optional `q` filter; `locale` (`pl`/`en`) merges in the starter tags for that language |
+| POST | `/api/tags` | Remember a new tag (optional `locale`) |
+| DELETE | `/api/tags` | Forget a tag, or hide a starter one (optional `locale`) |
+| GET | `/api/units` | Known ingredient units, optional `q` filter; `locale` (`pl`/`en`) merges in the starter units for that language |
+| POST | `/api/units` | Remember a new unit (optional `locale`) |
+| DELETE | `/api/units` | Forget a unit, or hide a starter one (optional `locale`) |
 | GET | `/api/grocery` | The user's shopping list |
 | POST | `/api/grocery/items` | Add items (merging duplicates) |
 | PATCH | `/api/grocery/items/:id` | Check / uncheck an item |
@@ -474,7 +550,7 @@ The matching Next.js proxy routes live in `frontend/src/app/api/`.
 ## Data & resilience
 
 - **SQLite storage** with foreign keys enabled and tables created/migrated on startup:
-  `recipes`, `ingredients`, `instructions`, `ingredient_catalog`, `tag_catalog`, `grocery_lists`,
+  `recipes`, `ingredients`, `instructions`, `ingredient_catalog`, `tag_catalog`, `unit_catalog`, `catalog_dismissed`, `grocery_lists`,
   `grocery_items`, `recipe_shares`, `recipe_images`, `meal_plans`
   (`backend/src/database.ts`). The retired `planned_recipes` ("To cook") table is dropped on startup.
 - **Graceful degradation** — if `better-sqlite3` cannot be loaded, the server still starts and

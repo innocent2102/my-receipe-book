@@ -23,6 +23,41 @@ const recipe: RecipeViewData = {
 };
 
 describe('RecipeView', () => {
+  describe('serve with', () => {
+    const withLinks: RecipeViewData = {
+      id: 'r1',
+      title: 'Steak',
+      servedWith: [
+        { recipeId: 'r2', title: 'Fries' },
+        { url: 'https://example.com/sauce', title: 'Pepper sauce' },
+      ],
+    };
+
+    it('links to the recipe page and opens web links in a new tab', () => {
+      renderWithProviders(<RecipeView recipe={withLinks} recipeHref={(id) => `/recipes/${id}`} />);
+
+      expect(screen.getByRole('heading', { name: tr('detail.servedWith') })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Fries' })).toHaveAttribute('href', '/recipes/r2');
+      const external = screen.getByRole('link', { name: 'Pepper sauce' });
+      expect(external).toHaveAttribute('href', 'https://example.com/sauce');
+      expect(external).toHaveAttribute('target', '_blank');
+      expect(external).toHaveAttribute('rel', expect.stringContaining('noopener'));
+    });
+
+    it('shows linked recipes as plain text when they cannot be opened, e.g. on a share link', () => {
+      renderWithProviders(<RecipeView recipe={withLinks} />);
+
+      expect(screen.getByText('Fries')).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Fries' })).not.toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Pepper sauce' })).toBeInTheDocument();
+    });
+
+    it('has no section without links', () => {
+      renderWithProviders(<RecipeView recipe={{ id: 'r1', title: 'Steak' }} />);
+      expect(screen.queryByRole('heading', { name: tr('detail.servedWith') })).not.toBeInTheDocument();
+    });
+  });
+
   it('renders the title, description, photo, stats, tags, video and source', () => {
     renderWithProviders(<RecipeView recipe={recipe} actions={<button>Act</button>} />);
 
@@ -33,8 +68,8 @@ describe('RecipeView', () => {
     expect(screen.getByText(tr('detail.minutes', { minutes: 25 }))).toBeInTheDocument();
     expect(screen.getByText(tr('detail.minutes', { minutes: 35 }))).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('4 servings');
-    expect(screen.getByText('#soup')).toBeInTheDocument();
-    expect(screen.getByText('#vegan')).toBeInTheDocument();
+    expect(screen.getByText('#Soup')).toBeInTheDocument();
+    expect(screen.getByText('#Vegan')).toBeInTheDocument();
     expect(screen.getByTitle(tr('detail.video'))).toHaveAttribute(
       'src',
       'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ'
@@ -91,6 +126,48 @@ describe('RecipeView', () => {
     renderWithProviders(<RecipeView recipe={{ ...recipe, servings: undefined }} />);
     expect(screen.queryByRole('button', { name: tr('detail.increaseServings') })).toBeNull();
     expect(screen.getByText('500 g')).toBeInTheDocument();
+  });
+
+  it('converts scaled amounts between metric and US units and remembers the choice', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<RecipeView recipe={recipe} />);
+    const units = within(screen.getByRole('group', { name: tr('units.system.label') }));
+    expect(units.getByRole('button', { name: tr('units.system.original') })).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(units.getByRole('button', { name: tr('units.system.us') }));
+    expect(screen.getByText('1 ⅛ lb')).toBeInTheDocument();
+    expect(window.localStorage.getItem('recipe-book.measurementSystem')).toBe('us');
+
+    await user.click(screen.getByRole('button', { name: tr('detail.increaseServings') }));
+    expect(screen.getByText('1 ⅜ lb')).toBeInTheDocument();
+
+    await user.click(units.getByRole('button', { name: tr('units.system.metric') }));
+    expect(screen.getByText('625 g')).toBeInTheDocument();
+  });
+
+  it('opens in the remembered measurement system', () => {
+    window.localStorage.setItem('recipe-book.measurementSystem', 'metric');
+    renderWithProviders(
+      <RecipeView recipe={{ id: 'r1', title: 'Pancakes', ingredients: [{ name: 'Milk', amount: 2, unit: 'cups' }] }} />
+    );
+    expect(screen.getByText('475 ml')).toBeInTheDocument();
+  });
+
+  it('has no unit switch when no amount can be converted', () => {
+    renderWithProviders(
+      <RecipeView
+        recipe={{
+          id: 'r1',
+          title: 'Garlic oil',
+          ingredients: [
+            { name: 'Garlic', amount: 2, unit: 'cloves' },
+            { name: 'Oil', amount: 3, unit: 'tbsp' },
+            { name: 'Flour', amount: 0, unit: 'g' },
+          ],
+        }}
+      />
+    );
+    expect(screen.queryByRole('group', { name: tr('units.system.label') })).not.toBeInTheDocument();
   });
 
   it('ticks ingredients and steps on and off', async () => {
