@@ -1,6 +1,6 @@
 # Features
 
-A complete list of what **My Recipe Book** can do today, grouped by area. Paths point at the
+A complete list of what **Cook Feel Good** can do today, grouped by area. Paths point at the
 implementation so the list is easy to keep up to date.
 
 > **Keeping this current:** whenever a feature is added, changed or removed, update this file
@@ -98,7 +98,8 @@ implementation so the list is easy to keep up to date.
   (`frontend/src/components/ListPagination.tsx`, `frontend/src/lib/pageSize.ts`,
   `frontend/src/app/recipes/page.tsx`).
 - **Recipe detail view** with a hero photo, stat tiles (prep, cook, total time), large
-  "Add to shopping list" and "Plan meal" buttons, and share / edit / export / download PDF / print in the header
+  "Add to shopping list" and "Plan meal" buttons, Edit (opens the edit form) and Share buttons in
+  the header, and export / download PDF / print in its ⋮ menu
   (`frontend/src/app/recipes/[id]/page.tsx`, `frontend/src/components/RecipeView.tsx`). Sections
   with no content are hidden rather than showing an empty placeholder.
 - **Adjust servings while cooking** — for recipes with a saved serving count, use the plus and

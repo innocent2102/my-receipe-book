@@ -1,6 +1,6 @@
 # Architecture
 
-How the parts of **My Recipe Book** talk to each other. The diagrams use Mermaid, so they
+How the parts of **Cook Feel Good** talk to each other. The diagrams use Mermaid, so they
 render on GitHub and in most IDE Markdown previews. For the full feature list see
 [`features.md`](../features.md).
 

@@ -208,6 +208,19 @@ export default function RecipeDetailPage() {
         status={<OfflineIndicator online={online} pending={pendingChanges} />}
         actions={
           <>
+            <Tooltip title={t('common.edit')}>
+              <span>
+                <IconButton
+                  aria-label={t('common.edit')}
+                  onClick={() => {
+                    if (recipe) router.push(`/recipes/${encodeURIComponent(recipe.id)}/edit`);
+                  }}
+                  disabled={!recipe}
+                >
+                  <EditIcon />
+                </IconButton>
+              </span>
+            </Tooltip>
             <Tooltip title={t('share.action')}>
               <span>
                 <IconButton
@@ -237,17 +250,6 @@ export default function RecipeDetailPage() {
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
       >
-        <MenuItem
-          onClick={() => {
-            setMoreAnchor(null);
-            if (recipe) router.push(`/recipes/${encodeURIComponent(recipe.id)}/edit`);
-          }}
-        >
-          <ListItemIcon>
-            <EditIcon fontSize="small" />
-          </ListItemIcon>
-          <ListItemText>{t('common.edit')}</ListItemText>
-        </MenuItem>
         <MenuItem
           onClick={() => {
             setMoreAnchor(null);

@@ -22,7 +22,7 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: 'My Recipe Book',
+  title: 'Cook Feel Good',
   description: 'Create and save your own recipes, access your favorites instantly, and generate grocery lists in seconds.',
   manifest: '/manifest.json',
   icons: {
