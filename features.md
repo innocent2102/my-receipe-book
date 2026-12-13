@@ -104,11 +104,25 @@ implementation so the list is easy to keep up to date.
 - **Adjust servings while cooking** — for recipes with a saved serving count, use the plus and
   minus buttons in the ingredients section to scale quantities in the recipe detail and shared
   view. The selection is local to the view (`frontend/src/components/RecipeView.tsx`).
+- **Metric / US measurement units** — a compact Metric / US / Original pill switch next to the Ingredients
+  heading (and in Settings → Measurement units) shows amounts in the recipe's own units or converts them,
+  whatever system the recipe was written in. Conversion works on the scaled amount and is also
+  used by the PDF download and print. The choice is remembered on the device
+  (`frontend/src/lib/measurementPreference.ts`, `frontend/src/components/MeasurementSystemToggle.tsx`).
+  - **Normalization** (`frontend/src/lib/measurement.ts`): a data-driven unit registry maps English
+    and Polish spellings, case- and dot-insensitively (`Tbsp.`, `łyżki`, `gramów`, `fl oz`, `szt.`),
+    to a canonical unit with its dimension (mass, volume, count), system and size in grams or
+    millilitres. Adding a unit or spelling is one registry entry.
+  - **Conversion** picks a readable output unit (g/kg, ml/l; oz/lb, tsp/tbsp/cup/qt/gal) and rounds
+    for the kitchen: US amounts to fractions (`1 ⅛ lb`, `½ cup`), metric to what a scale or jug
+    shows (`455 g`). Unit labels follow the app language with Polish plural forms (`½ kubka`).
+  - Amounts already in the chosen system, spoons, counted units (clove, pinch, piece…) and unknown
+    units are left exactly as written. The switch is only shown when some amount can be converted.
 - **Download a recipe as PDF** — "Download PDF" in the recipe's ⋮ menu builds a text-only A4 PDF
   on the device with jsPDF (`frontend/src/lib/recipePdf.ts`): title, prep/cook/total time and
   servings, ingredients, numbered steps and the source link — no photo, video, description or tags.
   Noto Sans (`frontend/public/fonts/`, OFL) is embedded so Polish characters render correctly.
-  Amounts are for the recipe's saved servings.
+  Amounts are for the recipe's saved servings, in the measurement units chosen on the device.
 - **Print a recipe (text only)** — "Print" in the ⋮ menu (or the browser's own print / Ctrl+P)
   prints the same text as the PDF. `frontend/src/components/RecipePrintView.tsx` portals a hidden
   text-only copy (built with `recipePdfContent`) into `<body>`; the `@media print` rules in

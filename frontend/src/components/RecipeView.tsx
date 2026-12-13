@@ -21,6 +21,9 @@ import { recipeCoverUrl } from '../lib/recipeImage';
 import { addPhotoButtonSx } from './RecipeCards';
 import { useTranslation } from '../i18n/LanguageProvider';
 import { capitalize } from '../lib/text';
+import { formatIngredientAmount, isConvertibleUnit } from '../lib/measurement';
+import { useDisplaySystem } from '../lib/measurementPreference';
+import { MeasurementSystemToggle } from './MeasurementSystemToggle';
 
 export type RecipeViewIngredient = {
   id?: string;
@@ -96,7 +99,8 @@ export function RecipeView({
   const canScale = baseServings != null && Number.isSafeInteger(baseServings) && baseServings > 0;
   const servingCount = canScale ? selectedServings ?? baseServings : null;
   const scale = servingCount != null && baseServings != null ? servingCount / baseServings : 1;
-  const amountFormat = new Intl.NumberFormat(locale, { maximumSignificantDigits: 8, useGrouping: false });
+  const [displaySystem] = useDisplaySystem();
+  const hasConvertibleAmounts = ingredients.some((ing) => ing.amount > 0 && isConvertibleUnit(ing.unit));
   const changeServings = (offset: number) => {
     if (baseServings == null) return;
     setSelectedServings((selected) =>
@@ -255,41 +259,45 @@ export function RecipeView({
               </Typography>
             ) : null}
           </Box>
-          {servingCount != null && ingredients.length > 0 ? (
-            <Paper
-              role="group"
-              aria-label={t('detail.stat.servings')}
-              sx={{ display: 'flex', alignItems: 'center', gap: 1, borderRadius: 6, p: 0.5 }}
-            >
-              <IconButton
-                aria-label={t('detail.decreaseServings')}
-                disabled={servingCount <= 1}
-                onClick={() => changeServings(-1)}
+          <Stack direction="row" alignItems="center" flexWrap="wrap" useFlexGap gap={1}>
+            {hasConvertibleAmounts ? <MeasurementSystemToggle /> : null}
+            {servingCount != null && ingredients.length > 0 ? (
+              <Paper
+                role="group"
+                aria-label={t('detail.stat.servings')}
+                sx={{ display: 'flex', alignItems: 'center', gap: 1, borderRadius: 6, p: 0.5 }}
               >
-                <RemoveIcon />
-              </IconButton>
-              <Typography component="output" variant="body2" sx={{ fontWeight: 700 }}>
-                {tPlural('detail.servingCount', servingCount, { count: servingCount.toLocaleString(locale) })}
-              </Typography>
-              <IconButton
-                aria-label={t('detail.increaseServings')}
-                disabled={servingCount >= Number.MAX_SAFE_INTEGER}
-                onClick={() => changeServings(1)}
-              >
-                <AddIcon />
-              </IconButton>
-            </Paper>
-          ) : null}
+                <IconButton
+                  aria-label={t('detail.decreaseServings')}
+                  disabled={servingCount <= 1}
+                  onClick={() => changeServings(-1)}
+                >
+                  <RemoveIcon />
+                </IconButton>
+                <Typography component="output" variant="body2" sx={{ fontWeight: 700 }}>
+                  {tPlural('detail.servingCount', servingCount, { count: servingCount.toLocaleString(locale) })}
+                </Typography>
+                <IconButton
+                  aria-label={t('detail.increaseServings')}
+                  disabled={servingCount >= Number.MAX_SAFE_INTEGER}
+                  onClick={() => changeServings(1)}
+                >
+                  <AddIcon />
+                </IconButton>
+              </Paper>
+            ) : null}
+          </Stack>
         </Stack>
         {ingredients.length > 0 ? (
           <Paper sx={{ overflow: 'hidden' }}>
             {ingredients.map((ing, index) => {
               const ready = readyIngredients.has(index);
-              const quantity = ing.amount ? amountFormat.format(ing.amount * scale) : '';
-              const amount = [quantity, ing.unit || '']
-                .map((part) => String(part).trim())
-                .filter((part) => part !== '')
-                .join(' ');
+              const amount = formatIngredientAmount(
+                { amount: ing.amount ? ing.amount * scale : 0, unit: ing.unit },
+                displaySystem,
+                locale,
+                t
+              );
               return (
                 <ButtonBase
                   key={ing.id ?? `${ing.name}-${index}`}

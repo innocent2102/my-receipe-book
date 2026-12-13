@@ -128,6 +128,48 @@ describe('RecipeView', () => {
     expect(screen.getByText('500 g')).toBeInTheDocument();
   });
 
+  it('converts scaled amounts between metric and US units and remembers the choice', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<RecipeView recipe={recipe} />);
+    const units = within(screen.getByRole('group', { name: tr('units.system.label') }));
+    expect(units.getByRole('button', { name: tr('units.system.original') })).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(units.getByRole('button', { name: tr('units.system.us') }));
+    expect(screen.getByText('1 ⅛ lb')).toBeInTheDocument();
+    expect(window.localStorage.getItem('recipe-book.measurementSystem')).toBe('us');
+
+    await user.click(screen.getByRole('button', { name: tr('detail.increaseServings') }));
+    expect(screen.getByText('1 ⅜ lb')).toBeInTheDocument();
+
+    await user.click(units.getByRole('button', { name: tr('units.system.metric') }));
+    expect(screen.getByText('625 g')).toBeInTheDocument();
+  });
+
+  it('opens in the remembered measurement system', () => {
+    window.localStorage.setItem('recipe-book.measurementSystem', 'metric');
+    renderWithProviders(
+      <RecipeView recipe={{ id: 'r1', title: 'Pancakes', ingredients: [{ name: 'Milk', amount: 2, unit: 'cups' }] }} />
+    );
+    expect(screen.getByText('475 ml')).toBeInTheDocument();
+  });
+
+  it('has no unit switch when no amount can be converted', () => {
+    renderWithProviders(
+      <RecipeView
+        recipe={{
+          id: 'r1',
+          title: 'Garlic oil',
+          ingredients: [
+            { name: 'Garlic', amount: 2, unit: 'cloves' },
+            { name: 'Oil', amount: 3, unit: 'tbsp' },
+            { name: 'Flour', amount: 0, unit: 'g' },
+          ],
+        }}
+      />
+    );
+    expect(screen.queryByRole('group', { name: tr('units.system.label') })).not.toBeInTheDocument();
+  });
+
   it('ticks ingredients and steps on and off', async () => {
     const user = userEvent.setup();
     renderWithProviders(<RecipeView recipe={recipe} />);

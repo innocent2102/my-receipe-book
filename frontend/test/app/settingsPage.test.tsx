@@ -36,6 +36,17 @@ describe('SettingsPage', () => {
     expect(setTheme).toHaveBeenCalledTimes(1);
   });
 
+  it('chooses the measurement units for ingredient amounts', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<SettingsPage />);
+    const group = within(screen.getByRole('group', { name: tr('units.system.label') }));
+
+    expect(group.getByRole('button', { name: tr('units.system.original') })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(group.getByRole('button', { name: tr('units.system.metric') }));
+    expect(group.getByRole('button', { name: tr('units.system.metric') })).toHaveAttribute('aria-pressed', 'true');
+    expect(window.localStorage.getItem('recipe-book.measurementSystem')).toBe('metric');
+  });
+
   it('switches the language', async () => {
     const user = userEvent.setup();
     renderWithProviders(<SettingsPage />);

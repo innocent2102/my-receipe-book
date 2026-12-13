@@ -67,6 +67,11 @@ describe('recipePdfContent', () => {
     expect(content.facts).toEqual([`${t('detail.stat.cook')}: ${t('detail.minutes', { minutes: 5 })}`]);
     expect(content).toMatchObject({ ingredients: [], steps: [], source: undefined });
   });
+
+  it('shows amounts in the chosen measurement system', () => {
+    expect(recipePdfContent(recipe, t, 'pl', 'us').ingredients).toEqual(['2 ⅛ kubka Zakwas', 'Sól']);
+    expect(recipePdfContent(recipe, t, 'pl', 'metric').ingredients).toEqual(['0,5 l Zakwas', 'Sól']);
+  });
 });
 
 describe('downloadRecipePdf', () => {

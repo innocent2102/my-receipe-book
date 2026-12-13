@@ -35,6 +35,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { downloadRecipeExport, slugify } from '../../../lib/recipeExport';
 import { downloadRecipePdf } from '../../../lib/recipePdf';
+import { useDisplaySystem } from '../../../lib/measurementPreference';
 import { useTranslation } from '../../../i18n/LanguageProvider';
 import { OfflineIndicator } from '../../../components/OfflineIndicator';
 import { useOnline } from '../../../lib/useOnline';
@@ -63,6 +64,7 @@ export default function RecipeDetailPage() {
   const recipeId = Array.isArray(params?.id) ? params.id[0] : params?.id;
   const { status } = useSession();
   const { t, tPlural, locale } = useTranslation();
+  const [displaySystem] = useDisplaySystem();
   const online = useOnline();
   const signInRequired = useSignInRequired();
   const userId = useLocalUserId();
@@ -261,7 +263,7 @@ export default function RecipeDetailPage() {
           onClick={() => {
             setMoreAnchor(null);
             if (!recipe) return;
-            downloadRecipePdf(recipe, t, locale).catch(() => setPdfError(true));
+            downloadRecipePdf(recipe, t, locale, displaySystem).catch(() => setPdfError(true));
           }}
         >
           <ListItemIcon>

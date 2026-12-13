@@ -22,6 +22,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { AppHeader } from '../../components/AppHeader';
 import { FeedbackDialog } from '../../components/FeedbackDialog';
+import { MeasurementSystemToggle } from '../../components/MeasurementSystemToggle';
 import { useIsAdmin } from '../../lib/admin';
 import { useTranslation } from '../../i18n/LanguageProvider';
 import { locales, localeNames, type Locale } from '../../i18n/translations';
@@ -105,6 +106,13 @@ export default function SettingsPage() {
                 </ToggleButton>
               ))}
             </ToggleButtonGroup>
+          </Section>
+
+          <Section title={t('units.system.label')}>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+              {t('settings.unitsHelp')}
+            </Typography>
+            <MeasurementSystemToggle fullWidth />
           </Section>
 
           <Section title={t('settings.account')}>
