@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import { getServerSession } from 'next-auth';
 import * as ingredients from '@/app/api/ingredients/route';
 import * as tags from '@/app/api/tags/route';
+import * as units from '@/app/api/units/route';
 import {
   BACKEND,
   backendReplies,
@@ -34,6 +35,7 @@ afterEach(() => {
 describe.each([
   ['ingredients', ingredients],
   ['tags', tags],
+  ['units', units],
 ])('/api/%s catalog', (name, route) => {
   const path = `/api/${name}`;
 

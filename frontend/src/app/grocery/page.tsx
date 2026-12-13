@@ -47,6 +47,7 @@ import { useTranslation } from '../../i18n/LanguageProvider';
 import { capitalize } from '../../lib/text';
 
 const INGREDIENTS_CACHE_KEY = 'ingredients';
+const UNITS_CACHE_KEY = 'units';
 
 export default function GroceryPage() {
   const router = useRouter();
@@ -57,6 +58,7 @@ export default function GroceryPage() {
   const [items, setItems] = useState<GroceryItem[]>([]);
   const [queue, setQueue] = useState<PendingOp[]>([]);
   const [ingredientOptions, setIngredientOptions] = useState<string[]>([]);
+  const [unitOptions, setUnitOptions] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [newName, setNewName] = useState('');
@@ -78,6 +80,7 @@ export default function GroceryPage() {
     setItems(readCachedItems());
     setQueue(readQueue());
     setIngredientOptions(readOffline<string[]>(INGREDIENTS_CACHE_KEY) ?? []);
+    setUnitOptions(readOffline<string[]>(UNITS_CACHE_KEY) ?? []);
     setLoading(false);
   }, []);
 
@@ -122,23 +125,30 @@ export default function GroceryPage() {
 
     let cancelled = false;
 
-    const loadIngredientOptions = async () => {
+    /** Refreshes one suggestion list and keeps a copy for offline use. */
+    const loadOptions = async (
+      endpoint: string,
+      cacheKey: string,
+      apply: (options: string[]) => void,
+      label: string
+    ) => {
       try {
-        const res = await fetch('/api/ingredients', { cache: 'no-store' });
+        const res = await fetch(endpoint, { cache: 'no-store' });
         const json = (await res.json().catch(() => ({}))) as {
           success?: boolean;
           data?: string[];
         };
         if (!cancelled && res.ok && json.success && Array.isArray(json.data)) {
-          setIngredientOptions(json.data);
-          writeOffline(INGREDIENTS_CACHE_KEY, json.data);
+          apply(json.data);
+          writeOffline(cacheKey, json.data);
         }
       } catch (err) {
-        console.error('Error loading ingredient suggestions:', err);
+        console.error(`Error loading ${label} suggestions:`, err);
       }
     };
 
-    loadIngredientOptions();
+    void loadOptions('/api/ingredients', INGREDIENTS_CACHE_KEY, setIngredientOptions, 'ingredient');
+    void loadOptions('/api/units', UNITS_CACHE_KEY, setUnitOptions, 'unit');
 
     return () => {
       cancelled = true;
@@ -254,12 +264,18 @@ export default function GroceryPage() {
               sx={{ flex: { xs: 1, sm: '0 0 90px' } }}
               inputProps={{ step: 0.1 }}
             />
-            <TextField
-              size="small"
-              label={t('add.unit')}
+            <Autocomplete
+              freeSolo
+              autoHighlight
+              selectOnFocus
+              handleHomeEndKeys
+              options={unitOptions}
+              inputValue={newUnit}
               value={newUnit}
-              onChange={(e) => setNewUnit(e.target.value)}
-              sx={{ flex: { xs: 1, sm: '0 0 90px' } }}
+              sx={{ flex: { xs: 1, sm: '0 0 110px' } }}
+              onInputChange={(_event, value) => setNewUnit(value)}
+              onChange={(_event, value) => setNewUnit(typeof value === 'string' ? value : '')}
+              renderInput={(params) => <TextField {...params} size="small" label={t('add.unit')} />}
             />
             <IconButton
               type="submit"

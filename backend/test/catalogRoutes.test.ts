@@ -8,12 +8,13 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  db().exec('DELETE FROM ingredient_catalog; DELETE FROM tag_catalog;');
+  db().exec('DELETE FROM ingredient_catalog; DELETE FROM tag_catalog; DELETE FROM unit_catalog;');
 });
 
 describe.each([
   { path: '/api/ingredients', required: 'Ingredient name is required', notFound: 'Ingredient not found' },
   { path: '/api/tags', required: 'Tag is required', notFound: 'Tag not found' },
+  { path: '/api/units', required: 'Unit is required', notFound: 'Unit not found' },
 ])('$path', ({ path, required, notFound }) => {
   const add = (name: unknown, user = USER_A) => api.post(path).set(asUser(user)).send({ name });
 

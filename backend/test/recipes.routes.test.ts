@@ -50,7 +50,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  db().exec('DELETE FROM recipes; DELETE FROM recipe_images; DELETE FROM ingredient_catalog; DELETE FROM tag_catalog;');
+  db().exec('DELETE FROM recipes; DELETE FROM recipe_images; DELETE FROM ingredient_catalog; DELETE FROM tag_catalog; DELETE FROM unit_catalog;');
 });
 
 function insertImage(id: string) {
@@ -172,10 +172,11 @@ describe('POST /api/recipes', () => {
     expect(res.body).toEqual({ success: false, error: 'Title is required' });
   });
 
-  it('adds ingredient names and tags to the autocomplete catalogs', async () => {
+  it('adds ingredient names, units and tags to the autocomplete catalogs', async () => {
     await createRecipe(api, USER_A, { tags: ['Dinner'] });
     expect((await api.get('/api/ingredients').set(asUser(USER_A))).body.data).toEqual(['Flour', 'Milk']);
     expect((await api.get('/api/tags').set(asUser(USER_A))).body.data).toEqual(['Dinner']);
+    expect((await api.get('/api/units').set(asUser(USER_A))).body.data).toEqual(['g', 'ml']);
     expect((await api.get('/api/tags').set(asUser(USER_B))).body.data).toEqual([]);
   });
 });
@@ -278,6 +279,8 @@ describe('PUT /api/recipes/:id', () => {
     expect(res.body.data).not.toHaveProperty('description');
     expect(db().prepare('SELECT COUNT(*) AS n FROM ingredients').get()).toEqual({ n: 1 });
     expect((await api.get('/api/tags').set(asUser(USER_A))).body.data).toEqual(['breakfast', 'French']);
+    // Blank units are not remembered; the ones from the first save stay.
+    expect((await api.get('/api/units').set(asUser(USER_A))).body.data).toEqual(['g', 'ml']);
   });
 
   it('claims ownership of a legacy recipe', async () => {

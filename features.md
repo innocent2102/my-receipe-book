@@ -162,6 +162,13 @@ implementation so the list is easy to keep up to date.
   (`backend/src/tagCatalog.ts`, table `tag_catalog`): autocomplete while typing a tag, new tags
   remembered when you save a recipe, case-insensitive de-duplication, and a ✕ to forget a
   suggestion. Tags already used by your recipes are back-filled into the catalog on startup.
+- **Per-user unit catalog** with the same behaviour for ingredient units
+  (`backend/src/unitCatalog.ts`, table `unit_catalog`, routes `backend/src/routes/units.ts`):
+  the unit field in the recipe form (`RecipeForm.tsx`) and on the shopping list
+  (`frontend/src/app/grocery/page.tsx`, cached offline under `units`) is an autocomplete. Units
+  are remembered when you save a recipe, add a shopping-list item, or leave the unit field in
+  the form, and a ✕ forgets a suggestion. Units already used by your recipes are back-filled on
+  startup.
 
 ## Video
 
@@ -491,6 +498,9 @@ All backend routes require the proxy headers and operate on the current user onl
 | GET | `/api/tags` | Known tag names, optional `q` filter |
 | POST | `/api/tags` | Remember a new tag |
 | DELETE | `/api/tags` | Forget a tag |
+| GET | `/api/units` | Known ingredient units, optional `q` filter |
+| POST | `/api/units` | Remember a new unit |
+| DELETE | `/api/units` | Forget a unit |
 | GET | `/api/grocery` | The user's shopping list |
 | POST | `/api/grocery/items` | Add items (merging duplicates) |
 | PATCH | `/api/grocery/items/:id` | Check / uncheck an item |
@@ -519,7 +529,7 @@ The matching Next.js proxy routes live in `frontend/src/app/api/`.
 ## Data & resilience
 
 - **SQLite storage** with foreign keys enabled and tables created/migrated on startup:
-  `recipes`, `ingredients`, `instructions`, `ingredient_catalog`, `tag_catalog`, `grocery_lists`,
+  `recipes`, `ingredients`, `instructions`, `ingredient_catalog`, `tag_catalog`, `unit_catalog`, `grocery_lists`,
   `grocery_items`, `recipe_shares`, `recipe_images`, `meal_plans`
   (`backend/src/database.ts`). The retired `planned_recipes` ("To cook") table is dropped on startup.
 - **Graceful degradation** — if `better-sqlite3` cannot be loaded, the server still starts and

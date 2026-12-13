@@ -34,9 +34,9 @@ describe('GET /api/grocery', () => {
 });
 
 describe('POST /api/grocery/items', () => {
-  it('adds normalized items and remembers their names', async () => {
+  it('adds normalized items and remembers their names and units', async () => {
     const recipe = await createRecipe(api, USER_A);
-    db().exec('DELETE FROM ingredient_catalog');
+    db().exec('DELETE FROM ingredient_catalog; DELETE FROM unit_catalog');
 
     const res = await addItems([
       { name: '  Brown   sugar ', amount: '250', unit: ' g ', recipeId: recipe.id },
@@ -52,6 +52,7 @@ describe('POST /api/grocery/items', () => {
       { id: expect.any(String), name: 'Eggs', amount: 0, unit: '', checked: false },
     ]);
     expect((await api.get('/api/ingredients').set(asUser(USER_A))).body.data).toEqual(['Brown sugar', 'Eggs']);
+    expect((await api.get('/api/units').set(asUser(USER_A))).body.data).toEqual(['g']);
   });
 
   it('merges the same ingredient in the same unit, case-insensitively', async () => {

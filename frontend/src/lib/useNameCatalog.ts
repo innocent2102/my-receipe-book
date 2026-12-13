@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 /**
- * Per-user autocomplete catalog (ingredient names, recipe tags). The API shape is the
+ * Per-user autocomplete catalog (ingredient names, units, recipe tags). The API shape is the
  * same for every catalog: GET lists, POST remembers, DELETE forgets, and each of them
  * answers with the full list.
  */

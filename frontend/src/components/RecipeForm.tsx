@@ -148,6 +148,40 @@ export function RecipeForm({
 
   const ingredientCatalog = useNameCatalog('/api/ingredients', 'ingredient');
   const tagCatalog = useNameCatalog('/api/tags', 'tag');
+  const unitCatalog = useNameCatalog('/api/units', 'unit');
+
+  /** A dropdown suggestion with a ✕ that drops it from the user's catalog. */
+  const forgettableOption = (
+    catalog: { forget: (name: string) => Promise<void> },
+    ariaKey: TranslationKey
+  ) =>
+    function renderForgettableOption(props: React.HTMLAttributes<HTMLLIElement>, option: string) {
+      const { key, ...optionProps } = props as React.HTMLAttributes<HTMLLIElement> & { key: string };
+      return (
+        <Box
+          component="li"
+          key={key}
+          {...optionProps}
+          sx={{ display: 'flex', alignItems: 'center', gap: 1 }}
+        >
+          <Box component="span" sx={{ flexGrow: 1 }}>
+            {option}
+          </Box>
+          <IconButton
+            size="small"
+            edge="end"
+            aria-label={t(ariaKey, { name: option })}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={(event) => {
+              event.stopPropagation();
+              void catalog.forget(option);
+            }}
+          >
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </Box>
+      );
+    };
 
   const videoEmbedUrl = youTubeEmbedUrl(videoUrl);
   const addIngredient = () => {
@@ -556,35 +590,7 @@ export function RecipeForm({
                     void ingredientCatalog.remember(name);
                   }}
                   onBlur={() => void ingredientCatalog.remember(ingredient.name)}
-                  renderOption={(props, option) => {
-                    const { key, ...optionProps } = props as React.HTMLAttributes<HTMLLIElement> & {
-                      key: string;
-                    };
-                    return (
-                      <Box
-                        component="li"
-                        key={key}
-                        {...optionProps}
-                        sx={{ display: 'flex', alignItems: 'center', gap: 1 }}
-                      >
-                        <Box component="span" sx={{ flexGrow: 1 }}>
-                          {option}
-                        </Box>
-                        <IconButton
-                          size="small"
-                          edge="end"
-                          aria-label={t('add.forgetIngredientAria', { name: option })}
-                          onMouseDown={(event) => event.preventDefault()}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            void ingredientCatalog.forget(option);
-                          }}
-                        >
-                          <CloseIcon fontSize="small" />
-                        </IconButton>
-                      </Box>
-                    );
-                  }}
+                  renderOption={forgettableOption(ingredientCatalog, 'add.forgetIngredientAria')}
                   renderInput={(params) => (
                     <TextField
                       {...params}
@@ -606,11 +612,31 @@ export function RecipeForm({
                   }
                   inputProps={{ step: 0.1 }}
                 />
-                <TextField
-                  label={t('add.unit')}
+                <Autocomplete
+                  freeSolo
+                  autoHighlight
+                  selectOnFocus
+                  handleHomeEndKeys
+                  options={unitCatalog.options}
+                  inputValue={ingredient.unit}
                   value={ingredient.unit}
-                  onChange={(e) => updateIngredient(ingredient.id, 'unit', e.target.value)}
-                  placeholder={t('add.unitPlaceholder')}
+                  onInputChange={(_event, newInputValue) =>
+                    updateIngredient(ingredient.id, 'unit', newInputValue)
+                  }
+                  onChange={(_event, newValue) => {
+                    const unit = typeof newValue === 'string' ? newValue : '';
+                    updateIngredient(ingredient.id, 'unit', unit);
+                    void unitCatalog.remember(unit);
+                  }}
+                  onBlur={() => void unitCatalog.remember(ingredient.unit)}
+                  renderOption={forgettableOption(unitCatalog, 'add.forgetUnitAria')}
+                  renderInput={(params) => (
+                    <TextField
+                      {...params}
+                      label={t('add.unit')}
+                      placeholder={t('add.unitPlaceholder')}
+                    />
+                  )}
                 />
                 <Box sx={{ display: 'flex', justifyContent: 'flex-end', gridColumn: { xs: '1 / -1', sm: 'auto' } }}>
                   <IconButton
@@ -743,35 +769,7 @@ export function RecipeForm({
                 setTags([...tags, tag]);
                 setTagInput('');
               }}
-              renderOption={(props, option) => {
-                const { key, ...optionProps } = props as React.HTMLAttributes<HTMLLIElement> & {
-                  key: string;
-                };
-                return (
-                  <Box
-                    component="li"
-                    key={key}
-                    {...optionProps}
-                    sx={{ display: 'flex', alignItems: 'center', gap: 1 }}
-                  >
-                    <Box component="span" sx={{ flexGrow: 1 }}>
-                      {option}
-                    </Box>
-                    <IconButton
-                      size="small"
-                      edge="end"
-                      aria-label={t('add.forgetTagAria', { name: option })}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        void tagCatalog.forget(option);
-                      }}
-                    >
-                      <CloseIcon fontSize="small" />
-                    </IconButton>
-                  </Box>
-                );
-              }}
+              renderOption={forgettableOption(tagCatalog, 'add.forgetTagAria')}
               renderInput={(params) => (
                 <TextField
                   {...params}

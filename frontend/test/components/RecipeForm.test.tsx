@@ -15,6 +15,9 @@ beforeEach(() => {
     const url = String(input);
     if (url.startsWith('/api/images')) return imageHandler(url, init);
     if (url.startsWith('/api/tags')) return jsonResponse({ success: true, data: ['dinner'] });
+    if (url.startsWith('/api/units')) {
+      return jsonResponse({ success: true, data: init?.method === 'DELETE' ? ['g'] : ['g', 'tbsp'] });
+    }
     return jsonResponse({ success: true, data: ['flour'] });
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -266,6 +269,38 @@ describe('RecipeForm', () => {
         expect.objectContaining({ method: 'POST', body: JSON.stringify({ name: 'Leek' }) })
       )
     );
+  });
+
+  it('suggests known units, remembers a typed one on blur and can forget one', async () => {
+    const { user, onSubmit } = renderForm({ title: 'T', ingredients: [], instructions: [] });
+    await user.click(screen.getByRole('button', { name: tr('add.addIngredient') }));
+    const unit = screen.getByRole('combobox', { name: tr('add.unit') });
+
+    await user.click(unit);
+    expect(await screen.findByRole('option', { name: /^tbsp/ })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: tr('add.forgetUnitAria', { name: 'tbsp' }) }));
+    expect(fetchMock).toHaveBeenCalledWith('/api/units?name=tbsp', { method: 'DELETE' });
+    expect(screen.queryByRole('option', { name: /^tbsp/ })).not.toBeInTheDocument();
+
+    await user.type(unit, 'g');
+    await user.click(screen.getByRole('option', { name: /^g/ }));
+    expect(unit).toHaveValue('g');
+
+    await user.clear(unit);
+    await user.type(unit, 'pinch');
+    await user.tab();
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/units',
+        expect.objectContaining({ method: 'POST', body: JSON.stringify({ name: 'pinch' }) })
+      )
+    );
+
+    await user.type(screen.getByRole('combobox', { name: tr('add.ingredientName') }), 'Salt');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(submittedValues(onSubmit).ingredients).toEqual([
+      expect.objectContaining({ name: 'Salt', unit: 'pinch' }),
+    ]);
   });
 
   describe('validation', () => {

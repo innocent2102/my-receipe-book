@@ -5,6 +5,7 @@ import { errorMiddleware } from './logging/index.js';
 import recipesRouter from './routes/recipes.js';
 import ingredientsRouter from './routes/ingredients.js';
 import tagsRouter from './routes/tags.js';
+import unitsRouter from './routes/units.js';
 import groceryRouter from './routes/grocery.js';
 import mealPlansRouter from './routes/mealPlans.js';
 import shareRouter from './routes/share.js';
@@ -34,6 +35,7 @@ export function createApp() {
   app.use('/api/recipes', recipesRouter);
   app.use('/api/ingredients', ingredientsRouter);
   app.use('/api/tags', tagsRouter);
+  app.use('/api/units', unitsRouter);
   app.use('/api/grocery', groceryRouter);
   app.use('/api/meal-plans', mealPlansRouter);
   app.use('/api/share', shareRouter);

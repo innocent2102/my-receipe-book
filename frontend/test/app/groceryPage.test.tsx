@@ -28,6 +28,7 @@ function setup({
     const custom = override?.(url, init);
     if (custom) return custom;
     if (url === '/api/ingredients') return jsonResponse({ success: true, data: ['Milk', 'Flour'] });
+    if (url === '/api/units') return jsonResponse({ success: true, data: ['g', 'ml'] });
     const method = init.method ?? 'GET';
     const id = new URL(url, 'http://x').searchParams.get('id');
     if (method === 'POST') {
@@ -65,6 +66,16 @@ describe('GroceryPage', () => {
     expect(row('Eggs')).toHaveAttribute('aria-checked', 'true');
     await waitFor(() => expect(readOffline('grocery.items')).toHaveLength(3));
     await waitFor(() => expect(readOffline('ingredients')).toEqual(['Milk', 'Flour']));
+    await waitFor(() => expect(readOffline('units')).toEqual(['g', 'ml']));
+  });
+
+  it('suggests known units for a new item', async () => {
+    const { user } = setup({ server: [] });
+    await screen.findByText(tr('grocery.empty'));
+    const unit = screen.getByRole('combobox', { name: tr('add.unit') });
+    await user.type(unit, 'm');
+    await user.click(await screen.findByRole('option', { name: 'ml' }));
+    expect(unit).toHaveValue('ml');
   });
 
   it('shows the empty state', async () => {

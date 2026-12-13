@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { seedTagsFromRecipes } from './tagCatalog.js';
+import { seedUnitsFromRecipes } from './unitCatalog.js';
 import { logger, reportError } from './logging/index.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -139,6 +140,22 @@ export async function initDatabase() {
     db.exec(`
       CREATE UNIQUE INDEX IF NOT EXISTS idx_tag_catalog_user_name
       ON tag_catalog (user_id, name_key)
+    `);
+
+    // Create unit_catalog table (known ingredient units per user, for autocomplete)
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS unit_catalog (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        name_key TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      )
+    `);
+
+    db.exec(`
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_unit_catalog_user_name
+      ON unit_catalog (user_id, name_key)
     `);
 
     // Create instructions table
@@ -284,6 +301,7 @@ export async function initDatabase() {
     `);
 
     seedTagsFromRecipes(db);
+    seedUnitsFromRecipes(db);
 
     logger.info('Database initialized successfully');
     return true;  } catch (error: any) {

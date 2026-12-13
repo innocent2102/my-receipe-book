@@ -3,6 +3,7 @@ import type { Database } from 'better-sqlite3';
 import { getDatabase, isDbAvailable } from '../database.js';
 import { requireRecipeUser } from '../recipeAuth.js';
 import { ingredientNameKey, rememberIngredientNames } from '../ingredientCatalog.js';
+import { rememberUnits } from '../unitCatalog.js';
 import { reportError } from '../logging/index.js';
 
 const router = Router();
@@ -209,6 +210,7 @@ router.post('/items', (req, res) => {
     const listId = getOrCreateListId(db, userId);
     const added = db.transaction(() => addItems(db, listId, items))();
     rememberIngredientNames(db, userId, items.map((item) => item.name));
+    rememberUnits(db, userId, items.map((item) => item.unit));
     touchList(db, listId);
 
     return res.status(201).json({

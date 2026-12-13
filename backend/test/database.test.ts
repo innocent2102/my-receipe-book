@@ -78,6 +78,7 @@ describe('initDatabase', () => {
         'instructions',
         'ingredient_catalog',
         'tag_catalog',
+        'unit_catalog',
         'recipe_shares',
         'recipe_images',
       ])

@@ -4,6 +4,7 @@ import { getDatabase, isDbAvailable } from '../database.js';
 import { requireRecipeUser } from '../recipeAuth.js';
 import { rememberIngredientNames } from '../ingredientCatalog.js';
 import { rememberTags } from '../tagCatalog.js';
+import { rememberUnits } from '../unitCatalog.js';
 import {
   createAiRecipeExtractor,
   findRecipeImages,
@@ -439,6 +440,7 @@ function insertRecipe(
 
   rememberIngredientNames(db, userId, recipe.ingredients.map((ing) => ing.name));
   rememberTags(db, userId, recipe.tagList);
+  rememberUnits(db, userId, recipe.ingredients.map((ing) => ing.unit));
 
   return recipeId;
 }
@@ -499,6 +501,7 @@ function updateRecipe(
 
   rememberIngredientNames(db, userId, recipe.ingredients.map((ing) => ing.name));
   rememberTags(db, userId, recipe.tagList);
+  rememberUnits(db, userId, recipe.ingredients.map((ing) => ing.unit));
 }
 
 /** Builds the API shape for a single recipe, including its ingredients and steps. */
