@@ -1,5 +1,6 @@
 import type { jsPDF } from 'jspdf';
 import type { TranslationKey } from '../i18n/translations';
+import { capitalize } from './text';
 import type { LocalRecipe } from './localDb';
 import { slugify } from './recipeExport';
 
@@ -35,7 +36,7 @@ export function recipePdfContent(recipe: RecipePdfSource, t: Translate, locale: 
   const ingredients = (recipe.ingredients ?? [])
     .filter((ing) => ing.name?.trim())
     .map((ing) =>
-      [ing.amount ? amountFormat.format(ing.amount) : '', ing.unit?.trim() ?? '', ing.name.trim()]
+      [ing.amount ? amountFormat.format(ing.amount) : '', ing.unit?.trim() ?? '', capitalize(ing.name)]
         .filter(Boolean)
         .join(' ')
     );

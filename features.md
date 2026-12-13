@@ -78,6 +78,11 @@ implementation so the list is easy to keep up to date.
   (case-insensitive), combined with the search. The active tag shows as a removable chip under
   the search box; clicking the tag again also clears it. Tags are plain labels in selection mode
   (`frontend/src/components/RecipeCards.tsx` `onTagClick`, `frontend/src/app/recipes/page.tsx`).
+- **Capitalized ingredients and tags**: ingredient names and tags are shown with an upper-case
+  first letter (the rest as typed) on recipe cards, the recipe page, the form's tag chips, the
+  active tag filter, the grocery list, the "add to grocery list" dialog and the PDF export. This
+  is display-only — stored values, search, the tag filter and JSON export keep the original text
+  (`capitalize()` in `frontend/src/lib/text.ts`).
 - **Pagination** of the (filtered) recipe list in the browser: page numbers with first/previous/
   next/last buttons, a "1–12 of 40" range and a per-page picker offering 12, 24, 48 or 96
   recipes (multiples of the 2- and 3-column grid; default 12). The choice is remembered on the

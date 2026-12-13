@@ -28,7 +28,7 @@ describe('SharedRecipePage', () => {
   it('shows the shared recipe', async () => {
     const { fetchMock } = setup(loaded);
     expect(await screen.findByText('Shared pie')).toBeInTheDocument();
-    expect(screen.getByText('apple')).toBeInTheDocument();
+    expect(screen.getByText('Apple')).toBeInTheDocument();
     expect(fetchCalls(fetchMock, 'GET', '/api/share/view')[0].url).toBe('/api/share/view?token=tok%2F1');
   });
 

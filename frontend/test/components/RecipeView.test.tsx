@@ -68,8 +68,8 @@ describe('RecipeView', () => {
     expect(screen.getByText(tr('detail.minutes', { minutes: 25 }))).toBeInTheDocument();
     expect(screen.getByText(tr('detail.minutes', { minutes: 35 }))).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('4 servings');
-    expect(screen.getByText('#soup')).toBeInTheDocument();
-    expect(screen.getByText('#vegan')).toBeInTheDocument();
+    expect(screen.getByText('#Soup')).toBeInTheDocument();
+    expect(screen.getByText('#Vegan')).toBeInTheDocument();
     expect(screen.getByTitle(tr('detail.video'))).toHaveAttribute(
       'src',
       'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ'

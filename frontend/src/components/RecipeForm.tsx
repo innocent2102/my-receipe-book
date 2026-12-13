@@ -25,6 +25,7 @@ import RestaurantMenuIcon from '@mui/icons-material/RestaurantMenu';
 import { Ingredient, generateId } from '@my-receipe-book/shared';
 import { useTranslation } from '../i18n/LanguageProvider';
 import type { TranslationKey } from '../i18n/translations';
+import { capitalize } from '../lib/text';
 import type { ServedWithLink } from '../lib/localDb';
 import { isYouTubeUrl, youTubeEmbedUrl } from '../lib/youtube';
 import { useNameCatalog } from '../lib/useNameCatalog';
@@ -711,7 +712,7 @@ export function RecipeForm({
             {tags.map((tag) => (
               <Chip
                 key={tag}
-                label={tag}
+                label={capitalize(tag)}
                 onDelete={() => handleRemoveTag(tag)}
                 color="primary"
                 variant="outlined"

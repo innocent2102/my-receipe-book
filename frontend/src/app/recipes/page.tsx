@@ -58,6 +58,7 @@ import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { useSession } from 'next-auth/react';
 import { downloadRecipeExport, exportDateStamp } from '../../lib/recipeExport';
 import { useTranslation } from '../../i18n/LanguageProvider';
+import { capitalize } from '../../lib/text';
 import { OfflineIndicator } from '../../components/OfflineIndicator';
 import { isOnlineNow, useOnline } from '../../lib/useOnline';
 import {
@@ -606,7 +607,7 @@ export default function RecipesPage() {
             {tagFilter ? (
               <Chip
                 color="primary"
-                label={t('recipes.tagFilter.active', { tag: tagFilter })}
+                label={t('recipes.tagFilter.active', { tag: capitalize(tagFilter) })}
                 onDelete={() => setTagFilter(null)}
                 deleteIcon={<ClearIcon aria-label={t('recipes.tagFilter.clear')} />}
                 sx={{ mt: 1.5 }}

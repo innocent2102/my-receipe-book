@@ -44,6 +44,7 @@ import {
   type PendingOp,
 } from '../../lib/groceryOffline';
 import { useTranslation } from '../../i18n/LanguageProvider';
+import { capitalize } from '../../lib/text';
 
 const INGREDIENTS_CACHE_KEY = 'ingredients';
 
@@ -385,7 +386,7 @@ export default function GroceryPage() {
                                 overflowWrap: 'anywhere',
                               }}
                             >
-                              {item.name}
+                              {capitalize(item.name)}
                             </Typography>
                             {amount ? (
                               <Typography

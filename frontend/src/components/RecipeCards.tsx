@@ -8,6 +8,7 @@ import RestaurantIcon from '@mui/icons-material/Restaurant';
 import AddPhotoIcon from '@mui/icons-material/AddPhotoAlternateOutlined';
 import type { ReactNode } from 'react';
 import { useTranslation } from '../i18n/LanguageProvider';
+import { capitalize } from '../lib/text';
 import { recipeCoverUrl } from '../lib/recipeImage';
 
 export type RecipeSummary = {
@@ -312,13 +313,13 @@ function RecipeCard({
               <Chip
                 key={tag}
                 size="small"
-                label={tag}
+                label={capitalize(tag)}
                 onClick={() => onTagClick(tag)}
-                aria-label={t('recipes.tagFilter.showAria', { tag })}
+                aria-label={t('recipes.tagFilter.showAria', { tag: capitalize(tag) })}
                 sx={{ pointerEvents: 'auto' }}
               />
             ) : (
-              <Chip key={tag} size="small" label={tag} />
+              <Chip key={tag} size="small" label={capitalize(tag)} />
             )
           )}
         </Stack>

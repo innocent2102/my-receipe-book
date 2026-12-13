@@ -20,6 +20,7 @@ import { youTubeEmbedUrl } from '../lib/youtube';
 import { recipeCoverUrl } from '../lib/recipeImage';
 import { addPhotoButtonSx } from './RecipeCards';
 import { useTranslation } from '../i18n/LanguageProvider';
+import { capitalize } from '../lib/text';
 
 export type RecipeViewIngredient = {
   id?: string;
@@ -294,7 +295,7 @@ export function RecipeView({
                   key={ing.id ?? `${ing.name}-${index}`}
                   role="checkbox"
                   aria-checked={ready}
-                  aria-label={t('detail.ingredientTickAria', { name: ing.name })}
+                  aria-label={t('detail.ingredientTickAria', { name: capitalize(ing.name) })}
                   onClick={() => toggle(setReadyIngredients, index)}
                   sx={{
                     width: '100%',
@@ -321,7 +322,7 @@ export function RecipeView({
                       color: ready ? 'text.secondary' : 'text.primary',
                     }}
                   >
-                    {ing.name}
+                    {capitalize(ing.name)}
                   </Typography>
                   {amount ? (
                     <Typography
@@ -473,7 +474,7 @@ export function RecipeView({
       {recipe.tags && recipe.tags.length > 0 ? (
         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
           {recipe.tags.map((tag) => (
-            <Chip key={tag} size="small" color="primary" label={`#${tag}`} />
+            <Chip key={tag} size="small" color="primary" label={`#${capitalize(tag)}`} />
           ))}
         </Stack>
       ) : null}
