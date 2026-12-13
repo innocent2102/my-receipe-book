@@ -169,6 +169,13 @@ implementation so the list is easy to keep up to date.
   are remembered when you save a recipe, add a shopping-list item, or leave the unit field in
   the form, and a ✕ forgets a suggestion. Units already used by your recipes are back-filled on
   startup.
+- **Starter suggestions** — every user has a built-in set of basic ingredients, units and tags
+  (`backend/src/catalogDefaults.ts`, in Polish and English). They are not copied into the user's
+  catalog: each catalog request sends the app language (`?locale=pl|en`, from `useNameCatalog`
+  and the shopping list once `localeReady` is set) and `listCatalog()` merges the starters of that
+  language with the user's own entries, without duplicates (own spelling wins). Switching the
+  language therefore switches the starter suggestions. Removing a starter with ✕ records it in
+  table `catalog_dismissed`, so it stays hidden in every language until it is typed again.
 
 ## Video
 
@@ -492,15 +499,15 @@ All backend routes require the proxy headers and operate on the current user onl
 | POST | `/api/recipes/from-url` | Build a recipe draft from a website link (AI fallback when configured; body `{ url, forceAi? }` - `forceAi` re-reads the page with AI; response `meta: { method, aiUsed, aiAvailable }`) |
 | POST | `/api/recipes/from-photo` | AI reads a recipe from a photo (raw JPEG/PNG/WebP/GIF body, max 10 MB, 5 per minute) and returns a draft; nothing is saved |
 | POST | `/api/recipes/image-suggestions` | Existing photos of a dish from its source page and an AI web search (body `{ title, description?, ingredients?, sourceUrl? }`, 5 per minute); returns `candidates: [{ imageUrl, pageUrl, pageTitle?, origin }]` and `meta: { aiUsed }`; nothing is saved |
-| GET | `/api/ingredients` | Known ingredient names, optional `q` filter |
-| POST | `/api/ingredients` | Remember a new ingredient name |
-| DELETE | `/api/ingredients` | Forget an ingredient name |
-| GET | `/api/tags` | Known tag names, optional `q` filter |
-| POST | `/api/tags` | Remember a new tag |
-| DELETE | `/api/tags` | Forget a tag |
-| GET | `/api/units` | Known ingredient units, optional `q` filter |
-| POST | `/api/units` | Remember a new unit |
-| DELETE | `/api/units` | Forget a unit |
+| GET | `/api/ingredients` | Known ingredient names, optional `q` filter; `locale` (`pl`/`en`) merges in the starter ingredients for that language |
+| POST | `/api/ingredients` | Remember a new ingredient name (optional `locale` for the returned list) |
+| DELETE | `/api/ingredients` | Forget an ingredient name, or hide a starter one (optional `locale`) |
+| GET | `/api/tags` | Known tag names, optional `q` filter; `locale` (`pl`/`en`) merges in the starter tags for that language |
+| POST | `/api/tags` | Remember a new tag (optional `locale`) |
+| DELETE | `/api/tags` | Forget a tag, or hide a starter one (optional `locale`) |
+| GET | `/api/units` | Known ingredient units, optional `q` filter; `locale` (`pl`/`en`) merges in the starter units for that language |
+| POST | `/api/units` | Remember a new unit (optional `locale`) |
+| DELETE | `/api/units` | Forget a unit, or hide a starter one (optional `locale`) |
 | GET | `/api/grocery` | The user's shopping list |
 | POST | `/api/grocery/items` | Add items (merging duplicates) |
 | PATCH | `/api/grocery/items/:id` | Check / uncheck an item |
@@ -529,7 +536,7 @@ The matching Next.js proxy routes live in `frontend/src/app/api/`.
 ## Data & resilience
 
 - **SQLite storage** with foreign keys enabled and tables created/migrated on startup:
-  `recipes`, `ingredients`, `instructions`, `ingredient_catalog`, `tag_catalog`, `unit_catalog`, `grocery_lists`,
+  `recipes`, `ingredients`, `instructions`, `ingredient_catalog`, `tag_catalog`, `unit_catalog`, `catalog_dismissed`, `grocery_lists`,
   `grocery_items`, `recipe_shares`, `recipe_images`, `meal_plans`
   (`backend/src/database.ts`). The retired `planned_recipes` ("To cook") table is dropped on startup.
 - **Graceful degradation** — if `better-sqlite3` cannot be loaded, the server still starts and

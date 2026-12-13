@@ -1,13 +1,16 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from '../i18n/LanguageProvider';
 
 /**
  * Per-user autocomplete catalog (ingredient names, units, recipe tags). The API shape is the
  * same for every catalog: GET lists, POST remembers, DELETE forgets, and each of them
- * answers with the full list.
+ * answers with the full list. Every call sends the app language, so the list includes the
+ * built-in starter suggestions in that language.
  */
 export function useNameCatalog(endpoint: string, label: string) {
+  const { locale, localeReady } = useTranslation();
   const [options, setOptions] = useState<string[]>([]);
 
   const applyResponse = useCallback(async (res: Response) => {
@@ -23,11 +26,15 @@ export function useNameCatalog(endpoint: string, label: string) {
   }, []);
 
   useEffect(() => {
+    // Wait for the real language, or the starter suggestions could arrive in the wrong one.
+    if (!localeReady) return;
     let cancelled = false;
 
     const load = async () => {
       try {
-        const res = await fetch(endpoint, { cache: 'no-store' });
+        const res = await fetch(`${endpoint}?locale=${encodeURIComponent(locale)}`, {
+          cache: 'no-store',
+        });
         const json = (await res.json().catch(() => ({}))) as {
           success?: boolean;
           data?: string[];
@@ -45,7 +52,7 @@ export function useNameCatalog(endpoint: string, label: string) {
     return () => {
       cancelled = true;
     };
-  }, [endpoint, label]);
+  }, [endpoint, label, locale, localeReady]);
 
   /** Persists a newly typed value so it shows up in future autocompletes. */
   const remember = useCallback(
@@ -58,7 +65,7 @@ export function useNameCatalog(endpoint: string, label: string) {
       setOptions((prev) => [...prev, name].sort((a, b) => a.localeCompare(b)));
 
       try {
-        const res = await fetch(endpoint, {
+        const res = await fetch(`${endpoint}?locale=${encodeURIComponent(locale)}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name }),
@@ -68,7 +75,7 @@ export function useNameCatalog(endpoint: string, label: string) {
         console.error(`Error saving ${label}:`, err);
       }
     },
-    [applyResponse, endpoint, label, options]
+    [applyResponse, endpoint, label, locale, options]
   );
 
   /** Drops a suggestion from the user's catalog (the ✕ on a dropdown option). */
@@ -77,7 +84,8 @@ export function useNameCatalog(endpoint: string, label: string) {
       setOptions((prev) => prev.filter((option) => option !== name));
 
       try {
-        const res = await fetch(`${endpoint}?name=${encodeURIComponent(name)}`, {
+        const query = `locale=${encodeURIComponent(locale)}&name=${encodeURIComponent(name)}`;
+        const res = await fetch(`${endpoint}?${query}`, {
           method: 'DELETE',
         });
         await applyResponse(res);
@@ -85,7 +93,7 @@ export function useNameCatalog(endpoint: string, label: string) {
         console.error(`Error removing ${label} suggestion:`, err);
       }
     },
-    [applyResponse, endpoint, label]
+    [applyResponse, endpoint, label, locale]
   );
 
   return { options, remember, forget };

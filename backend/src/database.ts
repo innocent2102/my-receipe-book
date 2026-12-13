@@ -158,6 +158,17 @@ export async function initDatabase() {
       ON unit_catalog (user_id, name_key)
     `);
 
+    // Built-in starter suggestions the user removed, so they stay hidden in every language.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS catalog_dismissed (
+        user_id TEXT NOT NULL,
+        catalog TEXT NOT NULL,
+        name_key TEXT NOT NULL,
+        dismissed_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, catalog, name_key)
+      )
+    `);
+
     // Create instructions table
     db.exec(`
       CREATE TABLE IF NOT EXISTS instructions (

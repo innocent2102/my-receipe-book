@@ -50,6 +50,7 @@ const en: FeatureSection[] = [
     title: 'Ingredient, unit & tag suggestions',
     summary: 'The app learns the ingredients, units and tags you use.',
     items: [
+      'You start with a ready-made list of basic ingredients, units and tags that follows the app language — switch to Polish and the suggestions switch too. Remove any you don’t need.',
       'Every ingredient you save is remembered and suggested the next time you type.',
       'Pick an ingredient from the list or simply type a new one — new names are added automatically.',
       'Spelling and capitalisation differences are merged, so each ingredient appears only once.',
@@ -229,6 +230,7 @@ const pl: FeatureSection[] = [
     title: 'Podpowiedzi składników, jednostek i tagów',
     summary: 'Aplikacja zapamiętuje składniki, jednostki i tagi, których używasz.',
     items: [
+      'Na start dostajesz gotową listę podstawowych składników, jednostek i tagów, która zmienia się razem z językiem aplikacji — po przełączeniu na angielski podpowiedzi też się zmienią. Usuń te, których nie potrzebujesz.',
       'Każdy zapisany składnik jest zapamiętywany i podpowiadany przy kolejnym wpisywaniu.',
       'Wybierz składnik z listy albo wpisz nowy — nowe nazwy dodają się automatycznie.',
       'Różnice w pisowni i wielkości liter są scalane, więc każdy składnik pojawia się tylko raz.',

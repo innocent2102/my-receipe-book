@@ -2,16 +2,16 @@ import { Router } from 'express';
 import type { Database } from 'better-sqlite3';
 import { getDatabase, isDbAvailable } from '../database.js';
 import { requireRecipeUser } from '../recipeAuth.js';
-import {
-  forgetIngredientName,
-  listIngredientNames,
-  rememberIngredientNames,
-} from '../ingredientCatalog.js';
+import { rememberIngredientNames } from '../ingredientCatalog.js';
+import { forgetCatalogEntry, listCatalog, parseCatalogLocale } from '../catalogDefaults.js';
 import { reportError } from '../logging/index.js';
 
 const router = Router();
 
-/** Known ingredient names for the current user (autocomplete source). */
+/**
+ * Known ingredient names for the current user (autocomplete source). With `locale` the
+ * built-in starter ingredients in that language are merged in.
+ */
 router.get('/', (req, res) => {
   if (!isDbAvailable()) {
     return res.status(503).json({ success: false, error: 'Database unavailable' });
@@ -21,10 +21,11 @@ router.get('/', (req, res) => {
   if (!userId) return;
 
   const query = typeof req.query.q === 'string' ? req.query.q : undefined;
+  const locale = parseCatalogLocale(req.query.locale);
   const db = getDatabase() as Database;
 
   try {
-    return res.json({ success: true, data: listIngredientNames(db, userId, query) });
+    return res.json({ success: true, data: listCatalog(db, 'ingredients', userId, query, locale) });
   } catch (e) {
     reportError(e, 'Failed to list ingredients');
     return res.status(500).json({ success: false, error: 'Failed to list ingredients' });
@@ -55,7 +56,7 @@ router.post('/', (req, res) => {
     return res.status(500).json({ success: false, error: 'Failed to save ingredient' });
   }
 
-  return res.status(201).json({ success: true, data: listIngredientNames(db, userId) });
+  return res.status(201).json({ success: true, data: listCatalog(db, 'ingredients', userId, undefined, parseCatalogLocale(req.query.locale)) });
 });
 
 /** Removes a name from the user's catalog so it stops showing up in autocomplete. */
@@ -75,7 +76,7 @@ router.delete('/', (req, res) => {
   const db = getDatabase() as Database;
 
   try {
-    const removed = forgetIngredientName(db, userId, name);
+    const removed = forgetCatalogEntry(db, 'ingredients', userId, name);
     if (!removed) {
       return res.status(404).json({ success: false, error: 'Ingredient not found' });
     }
@@ -84,7 +85,7 @@ router.delete('/', (req, res) => {
     return res.status(500).json({ success: false, error: 'Failed to remove ingredient' });
   }
 
-  return res.json({ success: true, data: listIngredientNames(db, userId) });
+  return res.json({ success: true, data: listCatalog(db, 'ingredients', userId, undefined, parseCatalogLocale(req.query.locale)) });
 });
 
 export default router;

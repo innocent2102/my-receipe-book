@@ -30,6 +30,8 @@ type TranslateValues = Record<string, string | number>;
 
 type LanguageContextValue = {
   locale: Locale;
+  /** False until the stored/browser locale has been applied after mount. */
+  localeReady: boolean;
   setLocale: (locale: Locale) => void;
   t: (key: TranslationKey, values?: TranslateValues) => string;
   tPlural: (base: PluralBase, count: number, values?: TranslateValues) => string;
@@ -57,6 +59,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   // Always start at the default so server and client markup match; the stored
   // or detected locale is applied right after mount.
   const [locale, setLocaleState] = useState<Locale>(DEFAULT_LOCALE);
+  const [localeReady, setLocaleReady] = useState(false);
 
   useEffect(() => {
     let stored: string | null = null;
@@ -68,6 +71,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 
     const resolved = isLocale(stored) ? stored : detectBrowserLocale() ?? DEFAULT_LOCALE;
     setLocaleState(resolved);
+    setLocaleReady(true);
   }, []);
 
   useEffect(() => {
@@ -96,8 +100,8 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
       return interpolate(template ?? base, { count, ...values });
     };
 
-    return { locale, setLocale, t, tPlural };
-  }, [locale, setLocale]);
+    return { locale, localeReady, setLocale, t, tPlural };
+  }, [locale, localeReady, setLocale]);
 
   return <LanguageContext.Provider value={value}>{children}</LanguageContext.Provider>;
 }

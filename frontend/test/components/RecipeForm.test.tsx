@@ -265,7 +265,7 @@ describe('RecipeForm', () => {
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        '/api/ingredients',
+        '/api/ingredients?locale=en',
         expect.objectContaining({ method: 'POST', body: JSON.stringify({ name: 'Leek' }) })
       )
     );
@@ -279,7 +279,7 @@ describe('RecipeForm', () => {
     await user.click(unit);
     expect(await screen.findByRole('option', { name: /^tbsp/ })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: tr('add.forgetUnitAria', { name: 'tbsp' }) }));
-    expect(fetchMock).toHaveBeenCalledWith('/api/units?name=tbsp', { method: 'DELETE' });
+    expect(fetchMock).toHaveBeenCalledWith('/api/units?locale=en&name=tbsp', { method: 'DELETE' });
     expect(screen.queryByRole('option', { name: /^tbsp/ })).not.toBeInTheDocument();
 
     await user.type(unit, 'g');
@@ -291,7 +291,7 @@ describe('RecipeForm', () => {
     await user.tab();
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        '/api/units',
+        '/api/units?locale=en',
         expect.objectContaining({ method: 'POST', body: JSON.stringify({ name: 'pinch' }) })
       )
     );
@@ -385,7 +385,7 @@ describe('RecipeForm', () => {
       expect(input).toHaveValue('');
       await waitFor(() =>
         expect(fetchMock).toHaveBeenCalledWith(
-          '/api/tags',
+          '/api/tags?locale=en',
           expect.objectContaining({ method: 'POST', body: JSON.stringify({ name: 'Quick meal' }) })
         )
       );

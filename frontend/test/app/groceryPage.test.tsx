@@ -27,8 +27,8 @@ function setup({
   const fetchMock = stubFetch((url, init) => {
     const custom = override?.(url, init);
     if (custom) return custom;
-    if (url === '/api/ingredients') return jsonResponse({ success: true, data: ['Milk', 'Flour'] });
-    if (url === '/api/units') return jsonResponse({ success: true, data: ['g', 'ml'] });
+    if (url.startsWith('/api/ingredients?')) return jsonResponse({ success: true, data: ['Milk', 'Flour'] });
+    if (url.startsWith('/api/units?')) return jsonResponse({ success: true, data: ['g', 'ml'] });
     const method = init.method ?? 'GET';
     const id = new URL(url, 'http://x').searchParams.get('id');
     if (method === 'POST') {
@@ -70,12 +70,13 @@ describe('GroceryPage', () => {
   });
 
   it('suggests known units for a new item', async () => {
-    const { user } = setup({ server: [] });
+    const { user, fetchMock } = setup({ server: [] });
     await screen.findByText(tr('grocery.empty'));
     const unit = screen.getByRole('combobox', { name: tr('add.unit') });
     await user.type(unit, 'm');
     await user.click(await screen.findByRole('option', { name: 'ml' }));
     expect(unit).toHaveValue('ml');
+    expect(fetchMock).toHaveBeenCalledWith('/api/units?locale=en', { cache: 'no-store' });
   });
 
   it('shows the empty state', async () => {

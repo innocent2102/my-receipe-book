@@ -52,7 +52,7 @@ const UNITS_CACHE_KEY = 'units';
 export default function GroceryPage() {
   const router = useRouter();
   const { status } = useSession();
-  const { t, tPlural } = useTranslation();
+  const { t, tPlural, locale, localeReady } = useTranslation();
   const online = useOnline();
   const signInRequired = useSignInRequired();
   const [items, setItems] = useState<GroceryItem[]>([]);
@@ -121,7 +121,7 @@ export default function GroceryPage() {
   }, [status, online, sync]);
 
   useEffect(() => {
-    if (status !== 'authenticated' || !online) return;
+    if (status !== 'authenticated' || !online || !localeReady) return;
 
     let cancelled = false;
 
@@ -133,7 +133,9 @@ export default function GroceryPage() {
       label: string
     ) => {
       try {
-        const res = await fetch(endpoint, { cache: 'no-store' });
+        const res = await fetch(`${endpoint}?locale=${encodeURIComponent(locale)}`, {
+          cache: 'no-store',
+        });
         const json = (await res.json().catch(() => ({}))) as {
           success?: boolean;
           data?: string[];
@@ -153,7 +155,7 @@ export default function GroceryPage() {
     return () => {
       cancelled = true;
     };
-  }, [status, online]);
+  }, [status, online, locale, localeReady]);
 
   /** Single write path: update the local copy, queue the changes, then sync. */
   const enqueue = useCallback(
