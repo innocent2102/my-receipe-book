@@ -130,15 +130,17 @@ describe('RecipeDetailPage', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  describe('⋮ menu', () => {
-    it('opens the editor', async () => {
-      const { user } = setup();
-      await screen.findByRole('heading', { name: 'Pancakes' });
-      await user.click(screen.getByRole('button', { name: tr('recipes.moreActions') }));
-      await user.click(screen.getByRole('menuitem', { name: tr('common.edit') }));
-      expect(router.push).toHaveBeenCalledWith('/recipes/r1/edit');
-    });
+  it('opens the editor from the Edit button in the header', async () => {
+    const { user } = setup();
+    await screen.findByRole('heading', { name: 'Pancakes' });
+    await user.click(screen.getByRole('button', { name: tr('common.edit') }));
+    expect(router.push).toHaveBeenCalledWith('/recipes/r1/edit');
 
+    await user.click(screen.getByRole('button', { name: tr('recipes.moreActions') }));
+    expect(screen.queryByRole('menuitem', { name: tr('common.edit') })).not.toBeInTheDocument();
+  });
+
+  describe('⋮ menu', () => {
     it('exports the recipe as a file named after it', async () => {
       const { user } = setup();
       await screen.findByRole('heading', { name: 'Pancakes' });
@@ -192,8 +194,7 @@ describe('RecipeDetailPage', () => {
         throw new TypeError('offline');
       });
       await screen.findByRole('heading', { name: 'Pancakes' });
-      await user.click(screen.getByRole('button', { name: tr('recipes.moreActions') }));
-      await user.click(screen.getByRole('menuitem', { name: tr('common.edit') }));
+      await user.click(screen.getByRole('button', { name: tr('common.edit') }));
       expect(router.push).toHaveBeenCalledWith('/recipes/r1/edit');
     });
   });

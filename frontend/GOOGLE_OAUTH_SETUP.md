@@ -10,7 +10,7 @@ To enable Google sign-in functionality, you need to set up Google OAuth credenti
 2. **Create a New Project (or select existing)**
    - Click on the project dropdown at the top
    - Click "New Project"
-   - Enter a project name (e.g., "My Recipe Book")
+   - Enter a project name (e.g., "Cook Feel Good")
    - Click "Create"
 
 3. **Enable Google+ API**
@@ -28,7 +28,7 @@ To enable Google sign-in functionality, you need to set up Google OAuth credenti
      - Add test users if in testing mode
    - Back to creating credentials:
      - Application type: "Web application"
-     - Name: "My Recipe Book Web Client"
+     - Name: "Cook Feel Good Web Client"
      - Authorized JavaScript origins:
        - `http://localhost:3000` (for development)
        - Your production URL (for production)

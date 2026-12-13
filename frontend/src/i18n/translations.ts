@@ -9,7 +9,7 @@ export const localeNames: Record<Locale, string> = {
 };
 
 const en = {
-  'common.appName': 'My Recipe Book',
+  'common.appName': 'Cook Feel Good',
   'common.cancel': 'Cancel',
   'common.close': 'Close',
   'common.delete': 'Delete',
@@ -125,7 +125,7 @@ const en = {
   'features.title': 'Features',
   'features.heading': 'What this app can do',
   'features.intro':
-    'A complete overview of everything available in My Recipe Book, so you know what you can get out of it.',
+    'A complete overview of everything available in Cook Feel Good, so you know what you can get out of it.',
   'features.backAria': 'Back to recipes',
   'features.openAria': 'Open the features page',
   'features.menu': 'Features',
@@ -543,7 +543,7 @@ const en = {
 export type TranslationKey = keyof typeof en;
 
 const pl: Record<TranslationKey, string> = {
-  'common.appName': 'Moja Książka Kucharska',
+  'common.appName': 'Cook Feel Good',
   'common.cancel': 'Anuluj',
   'common.close': 'Zamknij',
   'common.delete': 'Usuń',
@@ -661,7 +661,7 @@ const pl: Record<TranslationKey, string> = {
   'features.title': 'Funkcje',
   'features.heading': 'Co potrafi ta aplikacja',
   'features.intro':
-    'Pełny przegląd wszystkiego, co oferuje Moja Książka Kucharska, abyś wiedział, co możesz z niej wyciągnąć.',
+    'Pełny przegląd wszystkiego, co oferuje Cook Feel Good, abyś wiedział, co możesz z tej aplikacji wyciągnąć.',
   'features.backAria': 'Powrót do przepisów',
   'features.openAria': 'Otwórz stronę z funkcjami',
   'features.menu': 'Funkcje',

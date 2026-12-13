@@ -1,4 +1,4 @@
-# Copilot instructions for My Recipe Book
+# Copilot instructions for Cook Feel Good
 
 ## Keep the feature documentation up to date
 
