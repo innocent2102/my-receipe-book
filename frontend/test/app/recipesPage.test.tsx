@@ -251,6 +251,34 @@ describe('RecipesPage', () => {
       expect(screen.getByText(range(1, 12, 15))).toBeInTheDocument();
     });
 
+    it('returns to the same page, search and scroll position after editing a recipe', async () => {
+      const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+      vi.spyOn(window, 'scrollY', 'get').mockReturnValue(640);
+      const { user, unmount } = setupMany();
+      await screen.findAllByRole('heading', { name: /^Dish / });
+      await user.type(screen.getByRole('searchbox'), 'dish');
+      await user.click(screen.getByRole('button', { name: tr('recipes.pagination.page', { page: 2 }) }));
+      const title = shownTitles()[0]!;
+      await user.click(screen.getByRole('button', { name: tr('recipes.editAria', { title }) }));
+      expect(router.push).toHaveBeenCalledWith(`/recipes/${many.find((r) => r.title === title)!.id}/edit`);
+      unmount();
+
+      // Back on the list, e.g. via the recipe page's back button after saving.
+      const second = setupMany();
+      await waitFor(() => expect(screen.getByText(range(13, 24, 30))).toBeInTheDocument());
+      expect(screen.getByRole('searchbox')).toHaveValue('dish');
+      await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(0, 640));
+      second.unmount();
+
+      // The position is restored once; a later visit starts from the top again.
+      scrollTo.mockClear();
+      setupMany();
+      await screen.findAllByRole('heading', { name: /^Dish / });
+      expect(screen.getByText(range(1, 12, 30))).toBeInTheDocument();
+      expect(screen.getByRole('searchbox')).toHaveValue('');
+      expect(scrollTo).not.toHaveBeenCalled();
+    });
+
     it('hides the controls when every recipe fits on the smallest page', async () => {
       setup();
       await loadedTitle();

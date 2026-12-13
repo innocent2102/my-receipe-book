@@ -78,6 +78,11 @@ implementation so the list is easy to keep up to date.
   (case-insensitive), combined with the search. The active tag shows as a removable chip under
   the search box; clicking the tag again also clears it. Tags are plain labels in selection mode
   (`frontend/src/components/RecipeCards.tsx` `onTagClick`, `frontend/src/app/recipes/page.tsx`).
+- **List position kept**: opening or editing a recipe from the list saves the search, tag
+  filter, page and scroll offset in `sessionStorage` (`recipe-book.recipeListPosition`); the next
+  visit to the list (back button, or back from the recipe page after saving an edit) restores
+  them once, scrolling after the cards have loaded (`frontend/src/lib/recipeListPosition.ts`,
+  `frontend/src/app/recipes/page.tsx`).
 - **Capitalized ingredients and tags**: ingredient names and tags are shown with an upper-case
   first letter (the rest as typed) on recipe cards, the recipe page, the form's tag chips, the
   active tag filter, the grocery list, the "add to grocery list" dialog and the PDF export. This

@@ -59,6 +59,11 @@ import { useSession } from 'next-auth/react';
 import { downloadRecipeExport, exportDateStamp } from '../../lib/recipeExport';
 import { useTranslation } from '../../i18n/LanguageProvider';
 import { capitalize } from '../../lib/text';
+import {
+  saveRecipeListPosition,
+  takeRecipeListPosition,
+  type RecipeListPosition,
+} from '../../lib/recipeListPosition';
 import { OfflineIndicator } from '../../components/OfflineIndicator';
 import { isOnlineNow, useOnline } from '../../lib/useOnline';
 import {
@@ -141,6 +146,18 @@ export default function RecipesPage() {
   const [pageSize, setPageSize] = usePageSize();
   const [page, setPage] = useState(1);
   const listTopRef = useRef<HTMLDivElement | null>(null);
+  /** Position saved when a recipe was opened/edited, held until the list is shown again. */
+  const pendingPosition = useRef<RecipeListPosition | null>(null);
+
+  // Read after mount (not in the initial state) so server and client render the same markup.
+  useEffect(() => {
+    const saved = takeRecipeListPosition();
+    if (!saved) return;
+    pendingPosition.current = saved;
+    setSearch(saved.search);
+    setTagFilter(saved.tagFilter);
+    setPage(saved.page);
+  }, []);
 
   /**
    * All whitespace-separated terms must match, so extra words narrow the list.
@@ -159,9 +176,18 @@ export default function RecipesPage() {
   const filtering = Boolean(search.trim() || tagFilter);
 
   // A new search, tag or page size starts again from the first page.
+  // While a saved position is being restored, keep its page instead.
   useEffect(() => {
-    setPage(1);
+    setPage(pendingPosition.current?.page ?? 1);
   }, [search, tagFilter, pageSize]);
+
+  // Scroll back only once the cards are on screen, otherwise there is nothing to scroll to.
+  useEffect(() => {
+    const saved = pendingPosition.current;
+    if (!saved || loading) return;
+    pendingPosition.current = null;
+    if (saved.scrollY > 0) window.scrollTo(0, saved.scrollY);
+  }, [loading, recipes]);
 
   /** Clamped so deleting the last recipes on the final page falls back to the previous one. */
   const pageCount = Math.max(1, Math.ceil(filteredRecipes.length / pageSize));
@@ -174,6 +200,12 @@ export default function RecipesPage() {
   const goToPage = (next: number) => {
     setPage(next);
     listTopRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  };
+
+  /** Leaves the list for a recipe page, remembering where the user was. */
+  const openRecipePage = (url: string) => {
+    saveRecipeListPosition({ search, tagFilter, page: currentPage, scrollY: window.scrollY });
+    router.push(url);
   };
 
   const clearFilters = () => {
@@ -715,7 +747,7 @@ export default function RecipesPage() {
           <>
             <RecipeCards
               recipes={pagedRecipes}
-              onOpen={(recipe) => router.push(`/recipes/${encodeURIComponent(recipe.id)}`)}
+              onOpen={(recipe) => openRecipePage(`/recipes/${encodeURIComponent(recipe.id)}`)}
               onToggleSelect={selecting ? toggleSelected : undefined}
               selectedIds={selectedIds}
               onAddImage={userId ? setImageTarget : undefined}
@@ -738,7 +770,7 @@ export default function RecipesPage() {
                   </IconButton>
                   <IconButton
                     aria-label={t('recipes.editAria', { title: recipe.title })}
-                    onClick={() => router.push(`/recipes/${encodeURIComponent(recipe.id)}/edit`)}
+                    onClick={() => openRecipePage(`/recipes/${encodeURIComponent(recipe.id)}/edit`)}
                     disabled={deletingId !== null}
                   >
                     <EditIcon />
