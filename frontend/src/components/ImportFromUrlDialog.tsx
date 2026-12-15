@@ -5,6 +5,7 @@ import {
   Box,
   Button,
   Dialog,
+  Link,
   DialogActions,
   DialogContent,
   DialogContentText,
@@ -16,10 +17,17 @@ import {
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
+import NextLink from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from '../i18n/LanguageProvider';
-import { saveImportDraft, type ImportedRecipeDraft } from '../lib/importDraft';
+import {
+  describeMissingFields,
+  readMissingFields,
+  saveImportDraft,
+  type ImportedRecipeDraft,
+  type MissingField,
+} from '../lib/importDraft';
 import type { TranslationKey } from '../i18n/translations';
 import { RecipeThumbnail } from './RecipeThumbnail';
 import { AiBadge } from './AiBadge';
@@ -43,7 +51,34 @@ const ERROR_CODES = [
   'access_denied',
   'client_rendered',
   'ai_unavailable',
+  'video_unavailable',
+  'youtube_unavailable',
+  'youtube_quota',
+  'insufficient_description',
 ] as const;
+
+type VideoInfo = { title: string; channelTitle: string; thumbnailUrl?: string };
+
+type ImportMeta = {
+  aiUsed?: boolean;
+  aiAvailable?: boolean;
+  source?: string;
+  method?: string;
+  video?: VideoInfo;
+  missing?: unknown;
+  duplicate?: { id: string; title: string };
+  aiConfirmationRequired?: boolean;
+  aiCredits?: number;
+};
+
+/** What the server said about a YouTube link: the video, and whether AI needs a go-ahead. */
+type YouTubeState = {
+  video?: VideoInfo;
+  /** Credits the AI step costs; set while waiting for the user to confirm it. */
+  confirmCredits?: number;
+  fromWebsite: boolean;
+  duplicate?: { id: string; title: string };
+};
 
 function errorKey(code: unknown): TranslationKey {
   const known = ERROR_CODES.find((candidate) => candidate === code);
@@ -68,6 +103,8 @@ export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
   /** Error code of the last failed fetch, sent along when the user reports it. */
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
+  const [youTube, setYouTube] = useState<YouTubeState | null>(null);
+  const [missing, setMissing] = useState<MissingField[]>([]);
 
   const showError = (code: string) => {
     setErrorCode(/^[a-z_]{1,64}$/.test(code) ? code : 'generic');
@@ -85,6 +122,8 @@ export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
     setAiUsed(false);
     setAiAvailable(false);
     setAiRequested(false);
+    setYouTube(null);
+    setMissing([]);
     clearError();
   };
 
@@ -96,28 +135,45 @@ export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
 
   /**
    * With `forceAi` the user asked the AI to read the page again because the regular result
-   * looked wrong; if that fails, the regular draft stays so nothing is lost.
+   * looked wrong; if that fails, the regular draft stays so nothing is lost. With `useAi`
+   * the user agreed to let AI read a YouTube video's description.
    */
-  const fetchDraft = async (target: string = url, { forceAi = false } = {}) => {
+  const fetchDraft = async (target: string = url, { forceAi = false, useAi = false } = {}) => {
     const trimmed = target.trim();
     if (!trimmed) return;
 
     setLoading(true);
-    setRetryingWithAi(forceAi);
+    setRetryingWithAi(forceAi || useAi);
     clearError();
     if (!forceAi) setDraft(null);
+    if (!forceAi && !useAi) setYouTube(null);
     try {
       const res = await fetch('/api/recipes/from-url', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(forceAi ? { url: trimmed, forceAi: true } : { url: trimmed }),
+        body: JSON.stringify({
+          url: trimmed,
+          ...(forceAi ? { forceAi: true } : {}),
+          ...(useAi ? { useAi: true } : {}),
+        }),
       });
       const json = (await res.json().catch(() => ({}))) as {
         success?: boolean;
-        data?: ImportedRecipeDraft;
-        meta?: { aiUsed?: boolean; aiAvailable?: boolean };
+        data?: ImportedRecipeDraft | null;
+        meta?: ImportMeta;
         code?: string;
       };
+      const meta = json.meta ?? {};
+
+      if (res.ok && json.success && meta.source === 'youtube') {
+        setYouTube({
+          video: meta.video,
+          confirmCredits: meta.aiConfirmationRequired ? (meta.aiCredits ?? 1) : undefined,
+          fromWebsite: meta.method === 'youtube-website',
+          duplicate: meta.duplicate,
+        });
+        if (meta.aiConfirmationRequired) return;
+      }
 
       if (!res.ok || !json.success || !json.data) {
         showError(typeof json.code === 'string' ? json.code : 'generic');
@@ -125,9 +181,10 @@ export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
       }
 
       setDraft(json.data);
-      setAiUsed(json.meta?.aiUsed === true);
-      setAiAvailable(json.meta?.aiAvailable === true);
+      setAiUsed(meta.aiUsed === true);
+      setAiAvailable(meta.aiAvailable === true);
       setAiRequested(forceAi);
+      setMissing(readMissingFields(meta.missing));
     } catch {
       showError('fetch_failed');
     } finally {
@@ -154,7 +211,7 @@ export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
 
   const continueToForm = () => {
     if (!draft) return;
-    saveImportDraft(draft, { method: 'url', aiUsed });
+    saveImportDraft(draft, { method: 'url', aiUsed, ...(missing.length > 0 ? { missing } : {}) });
     onClose();
     reset();
     router.push('/recipes/add');
@@ -203,6 +260,8 @@ export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
           onChange={(e) => {
             setUrl(e.target.value);
             setDraft(null);
+            setYouTube(null);
+            setMissing([]);
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !loading) {
@@ -211,6 +270,47 @@ export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
             }
           }}
         />
+
+        {youTube?.video ? (
+          <Stack direction="row" spacing={2} alignItems="flex-start" sx={{ mt: 3 }}>
+            <RecipeThumbnail imageUrl={youTube.video.thumbnailUrl} alt={youTube.video.title} size={56} />
+            <Box sx={{ minWidth: 0 }}>
+              <Typography variant="subtitle2" component="p">
+                {youTube.video.title}
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                {t('urlImport.youtube.video', { channel: youTube.video.channelTitle })}
+              </Typography>
+            </Box>
+          </Stack>
+        ) : null}
+
+        {youTube?.duplicate ? (
+          <Alert severity="warning" sx={{ mt: 2 }}>
+            {t('urlImport.duplicate', { title: youTube.duplicate.title })}{' '}
+            <Link component={NextLink} href={`/recipes/${encodeURIComponent(youTube.duplicate.id)}`} color="inherit">
+              {t('urlImport.duplicateOpen')}
+            </Link>
+          </Alert>
+        ) : null}
+
+        {youTube?.confirmCredits != null && !draft ? (
+          <Alert severity="info" sx={{ mt: 2 }}>
+            {t('urlImport.youtube.aiConfirm', { credits: youTube.confirmCredits })}
+            <Box>
+              <Button
+                size="small"
+                startIcon={<AutoAwesomeIcon />}
+                disabled={loading}
+                onClick={() => void fetchDraft(url, { useAi: true })}
+                sx={{ mt: 1 }}
+              >
+                {retryingWithAi ? t('urlImport.youtube.readingWithAi') : t('urlImport.youtube.readWithAi')}
+                <AiBadge />
+              </Button>
+            </Box>
+          </Alert>
+        ) : null}
 
         {draft ? (
           <Stack spacing={0.5} sx={{ mt: 3 }}>
@@ -229,8 +329,23 @@ export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
               </Box>
             </Stack>
             <Alert severity={aiUsed ? 'warning' : 'info'} sx={{ mt: 1 }}>
-              {t(aiRequested ? 'urlImport.aiRequestedNotice' : aiUsed ? 'urlImport.aiNotice' : 'urlImport.reviewHint')}
+              {t(
+                youTube && aiUsed
+                  ? 'urlImport.youtube.aiNotice'
+                  : youTube?.fromWebsite
+                    ? 'urlImport.youtube.websiteFound'
+                    : aiRequested
+                      ? 'urlImport.aiRequestedNotice'
+                      : aiUsed
+                        ? 'urlImport.aiNotice'
+                        : 'urlImport.reviewHint'
+              )}
             </Alert>
+            {missing.length > 0 ? (
+              <Alert severity="warning" sx={{ mt: 1 }}>
+                {t('urlImport.missing', { fields: describeMissingFields(missing, t) })}
+              </Alert>
+            ) : null}
             {aiAvailable && !aiUsed ? (
               <Stack direction="row" spacing={1} alignItems="center" sx={{ pt: 1 }} flexWrap="wrap">
                 <Typography variant="body2" color="text.secondary" sx={{ flex: 1, minWidth: 180 }}>
@@ -258,7 +373,7 @@ export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
           <Button onClick={continueToForm} variant="contained" disabled={loading}>
             {t('urlImport.continue')}
           </Button>
-        ) : (
+        ) : youTube?.confirmCredits != null ? null : (
           <Button onClick={() => void fetchDraft()} variant="contained" disabled={loading || !url.trim()}>
             {loading ? t('urlImport.fetching') : t('urlImport.fetch')}
           </Button>

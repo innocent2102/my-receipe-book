@@ -202,3 +202,92 @@ describe('ImportFromUrlDialog', () => {
     await waitFor(() => expect(urlField()).toHaveValue(''));
   });
 });
+
+describe('ImportFromUrlDialog with YouTube links', () => {
+  const videoUrl = 'https://youtu.be/dQw4w9WgXcQ';
+  const video = { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', title: 'Easy shakshuka', channelTitle: 'Cook With Ana' };
+  const videoDraft = {
+    title: 'Shakshuka',
+    ingredients: [{ name: 'eggs', amount: 4, unit: '' }],
+    instructions: ['Poach the eggs.'],
+    sourceUrl: video.url,
+    sourceName: 'Cook With Ana',
+    videoUrl: video.url,
+  };
+
+  it('asks before the AI reads the description and only then sends useAi', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          success: true,
+          data: null,
+          meta: { source: 'youtube', aiConfirmationRequired: true, aiCredits: 1, video },
+        })
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          success: true,
+          data: videoDraft,
+          meta: { source: 'youtube', method: 'youtube-ai', aiUsed: true, video, missing: ['servings', 'time', 'bogus'] },
+        })
+      );
+    const { user } = setup(fetchMock);
+    await user.type(urlField(), `${videoUrl}{Enter}`);
+
+    expect(await screen.findByText(tr('urlImport.youtube.aiConfirm', { credits: 1 }))).toBeInTheDocument();
+    expect(screen.getByText(tr('urlImport.youtube.video', { channel: 'Cook With Ana' }))).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: tr('urlImport.continue') })).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: new RegExp(tr('urlImport.youtube.readWithAi')) }));
+
+    expect(await screen.findByText('Shakshuka')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/recipes/from-url',
+      expect.objectContaining({ body: JSON.stringify({ url: videoUrl, useAi: true }) })
+    );
+    expect(screen.getByText(tr('urlImport.youtube.aiNotice'))).toBeInTheDocument();
+    const fields = `${tr('importMissing.time')}, ${tr('importMissing.servings')}`;
+    expect(screen.getByText(tr('urlImport.missing', { fields }))).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: tr('urlImport.continue') }));
+    expect(takeImport()).toEqual({
+      draft: videoDraft,
+      info: { method: 'url', aiUsed: true, missing: ['time', 'servings'] },
+    });
+  });
+
+  it('says the recipe came from the linked page and warns about a saved duplicate', async () => {
+    const { user } = setup(
+      vi.fn().mockResolvedValue(
+        jsonResponse({
+          success: true,
+          data: videoDraft,
+          meta: {
+            source: 'youtube',
+            method: 'youtube-website',
+            aiUsed: false,
+            video,
+            missing: [],
+            duplicate: { id: 'r-1', title: 'My shakshuka' },
+          },
+        })
+      )
+    );
+    await user.type(urlField(), `${videoUrl}{Enter}`);
+
+    expect(await screen.findByText(tr('urlImport.youtube.websiteFound'))).toBeInTheDocument();
+    expect(screen.getByText(tr('urlImport.duplicate', { title: 'My shakshuka' }), { exact: false })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: tr('urlImport.duplicateOpen') })).toHaveAttribute('href', '/recipes/r-1');
+  });
+
+  it.each(['video_unavailable', 'youtube_unavailable', 'youtube_quota', 'insufficient_description'])(
+    'explains the %s error',
+    async (code) => {
+      const { user } = setup(vi.fn().mockResolvedValue(jsonResponse({ success: false, code }, 503)));
+      await user.type(urlField(), `${videoUrl}{Enter}`);
+      expect(await screen.findByText(tr(`urlImport.error.${code}` as never))).toBeInTheDocument();
+    }
+  );
+});

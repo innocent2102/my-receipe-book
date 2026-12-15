@@ -9,7 +9,8 @@ export type AiFeature =
   | 'url_import_retry'
   | 'photo_import'
   | 'image_search'
-  | 'calorie_estimate';
+  | 'calorie_estimate'
+  | 'youtube_import';
 
 export type AiFeatureAccess = Record<AiFeature, boolean>;
 
@@ -19,6 +20,7 @@ export const NO_AI_FEATURES: AiFeatureAccess = {
   photo_import: false,
   image_search: false,
   calorie_estimate: false,
+  youtube_import: false,
 };
 
 const AI_FEATURE_IDS = Object.keys(NO_AI_FEATURES) as AiFeature[];

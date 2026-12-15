@@ -15,11 +15,26 @@ export const AI_FEATURES = {
   image_search: 'AI searches the web for existing photos of a dish for a recipe without a picture',
   /** The calories of a serving are estimated by the AI from the recipe's ingredients. */
   calorie_estimate: 'AI estimates the calories of a serving from the ingredients of a recipe',
+  /** A YouTube video without a linked recipe page is read from its description by the AI. */
+  youtube_import: 'AI reads the recipe from the description of a YouTube video',
 } as const;
 
 export type AiFeature = keyof typeof AI_FEATURES;
 
 export const AI_FEATURE_IDS = Object.keys(AI_FEATURES) as AiFeature[];
+
+/**
+ * AI credits one successful use of a feature costs. Shown to the user before an AI step they
+ * have to confirm; nothing is charged for a failed attempt.
+ */
+export const AI_CREDIT_COST: Record<AiFeature, number> = {
+  url_import_fallback: 1,
+  url_import_retry: 1,
+  photo_import: 1,
+  image_search: 1,
+  calorie_estimate: 1,
+  youtube_import: 1,
+};
 
 /** Decides whether a user is entitled to an AI feature, e.g. from their subscription. */
 export type AiEntitlementPolicy = (userId: string, feature: AiFeature) => boolean;

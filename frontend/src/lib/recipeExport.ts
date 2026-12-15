@@ -27,6 +27,9 @@ export type ExportRecipe = {
   tags?: string[];
   videoUrl?: string;
   imageUrl?: string;
+  /** Where an imported recipe came from, e.g. a YouTube video, and who published it. */
+  sourceUrl?: string;
+  sourceName?: string;
   servedWith?: ExportServedWith[];
 };
 
@@ -49,6 +52,8 @@ type SourceRecipe = {
   tags?: string[];
   videoUrl?: string;
   imageUrl?: string;
+  sourceUrl?: string;
+  sourceName?: string;
   servedWith?: ({ recipeId: string; title: string } | { url: string; title: string })[];
 };
 
@@ -79,6 +84,8 @@ export function toExportRecipe(recipe: SourceRecipe): ExportRecipe {
     // Uploaded photos live behind a local id, which means nothing on another install;
     // only absolute addresses survive the round trip.
     ...(/^https?:\/\//i.test(recipe.imageUrl ?? '') ? { imageUrl: recipe.imageUrl } : {}),
+    ...(recipe.sourceUrl ? { sourceUrl: recipe.sourceUrl } : {}),
+    ...(recipe.sourceUrl && recipe.sourceName ? { sourceName: recipe.sourceName } : {}),
     ...(recipe.servedWith && recipe.servedWith.length > 0
       ? { servedWith: recipe.servedWith.map(toExportServedWith) }
       : {}),

@@ -47,6 +47,13 @@ describe('toExportRecipe', () => {
     });
   });
 
+  it('keeps where an imported recipe came from, and a source name only with its link', () => {
+    expect(
+      toExportRecipe({ title: 'Soup', sourceUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', sourceName: 'Chef' })
+    ).toMatchObject({ sourceUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', sourceName: 'Chef' });
+    expect(toExportRecipe({ title: 'Soup', sourceName: 'Chef' })).not.toHaveProperty('sourceName');
+  });
+
   it('omits empty optional fields, local image ids and fills missing ingredient values', () => {
     const result = toExportRecipe({
       title: 'Bare',

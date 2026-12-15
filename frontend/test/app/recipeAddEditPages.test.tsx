@@ -87,6 +87,39 @@ describe('AddRecipePage', () => {
     });
   });
 
+  it('asks to fill in what a video did not say and saves the channel as the source', async () => {
+    signedIn();
+    saveImportDraft(
+      {
+        title: 'Shakshuka',
+        ingredients: [{ name: 'eggs', amount: 4, unit: '' }],
+        instructions: ['Poach the eggs'],
+        sourceUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        sourceName: 'Cook With Ana',
+      },
+      { method: 'url', aiUsed: true, missing: ['time', 'servings'] }
+    );
+    const fetchMock = stubFetch((url) =>
+      url === '/api/recipes'
+        ? jsonResponse({ success: true, data: { id: 'r1' } }, 201)
+        : url === '/api/user-settings'
+          ? jsonResponse({ success: true, data: { calorieTracking: true, dailyCalorieLimit: 2000 } })
+          : catalog()
+    );
+    renderWithProviders(<AddRecipePage />);
+
+    const fields = `${tr('importMissing.time')}, ${tr('importMissing.servings')}`;
+    expect(await screen.findByText(tr('add.importMissing', { fields }))).toBeInTheDocument();
+    expect(await screen.findByText(tr('add.importCaloriesHint'))).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: tr('add.save') }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith('/recipes'));
+    expect(fetchCalls(fetchMock, 'POST', '/api/recipes')[0].body).toMatchObject({
+      sourceUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      sourceName: 'Cook With Ana',
+    });
+  });
+
   it('does not offer an import report for a recipe typed by hand', async () => {
     signedIn();
     stubFetch(catalog);
@@ -163,6 +196,22 @@ describe('EditRecipePage', () => {
       title: 'Pancakes',
       ingredients: [{ name: 'flour', amount: 200, unit: 'g' }],
       servings: 2,
+    });
+  });
+
+  it('keeps where the recipe was imported from when saving edits', async () => {
+    const imported = { ...recipe, sourceUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', sourceName: 'Cook With Ana' };
+    const fetchMock = setup((_url, init) =>
+      init.method === 'PUT' ? jsonResponse({ success: true }) : jsonResponse({ success: true, data: imported })
+    );
+
+    await screen.findByDisplayValue('Pancakes');
+    await userEvent.click(screen.getByRole('button', { name: tr('edit.save') }));
+
+    await waitFor(() => expect(router.push).toHaveBeenCalled());
+    expect(fetchCalls(fetchMock, 'PUT', '/api/recipes')[0].body).toMatchObject({
+      sourceUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      sourceName: 'Cook With Ana',
     });
   });
 

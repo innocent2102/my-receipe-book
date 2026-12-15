@@ -372,7 +372,49 @@ for users who turned them off.
   quantities written after the ingredient name (`backend/src/recipeImport/ingredientParser.ts`).
 - **Safe fetching** — http(s) only, private and loopback addresses rejected (also after each
   redirect), with timeout and response-size limits and a per-user rate limit.
-- **Source link** stored with the imported recipe and shown on the recipe page.
+- **Source link and source name** stored with the imported recipe and shown on the recipe page
+  (`sourceUrl`, `sourceName` / column `source_name`). The name is the publisher: schema.org
+  `publisher` (JSON-LD and microdata), else the page's `og:site_name`, or the YouTube channel.
+  The recipe page shows "Source: {name}" linking to the source, and "Video: {channel} · YouTube"
+  for YouTube sources (`frontend/src/components/RecipeView.tsx`). A name is only kept together
+  with a source link. The edit page sends the loaded source back, so editing a recipe no longer
+  drops it. The JSON export carries both fields.
+- **Import from YouTube** (`backend/src/recipeImport/youtube.ts` - the `YouTubeImporter`
+  adapter, wired into `POST /api/recipes/from-url` in `backend/src/routes/recipes.ts`; dialog
+  `frontend/src/components/ImportFromUrlDialog.tsx`). Paste or share (Web Share Target) a
+  `youtube.com/watch?v=`, `youtu.be/`, `/shorts/`, `/live/` or `/embed/` link and YouTube is
+  recognised automatically. Video facts (title, description, channel, thumbnail) come from the
+  official **YouTube Data API v3** `videos.list` (1 quota unit, key `YOUTUBE_API_KEY` on the
+  backend only, answers cached for 10 minutes). The video, its audio and transcripts are never
+  downloaded. Then:
+  - **Recipe page linked in the description** → up to 3 links (social, shop and support links
+    are skipped; links on a line saying "recipe"/"przepis"/… first) go through the regular
+    website import, with its SSRF checks, and only published JSON-LD/microdata is accepted. No AI
+    is used and no credit is spent (`meta.method: 'youtube-website'`, `meta.recipePageUrl`).
+  - **No usable link** → a description with under 80 characters of text answers
+    `insufficient_description` (422). Otherwise the first answer is
+    `{ data: null, meta: { aiConfirmationRequired: true, aiCredits } }`. The dialog shows the video
+    and the credit cost, and only "Read with AI" resends with `useAi: true`. The AI reads the
+    title, channel and description (max 12,000 characters, `source: 'video-description'`). It is
+    told to use only what is written and to leave missing values empty
+    (`meta.method: 'youtube-ai'`). Credits are counted (`ai_credits.used` log) only when a recipe
+    was found.
+  - The draft keeps the **video as its source** (`sourceUrl` and `videoUrl` = the watch URL, so
+    the video plays in the recipe) and the **channel as `sourceName`**. The photo comes from the
+    linked page, else YouTube's thumbnail.
+  - **Missing information** (`meta.missing`: description, ingredients, instructions,
+    quantities, time, servings, image) is listed in the dialog and again on the add page, so the
+    user fills it in. Calories are not imported; the add page points to "Count with AI", whose
+    result is labelled an estimate.
+  - **Duplicates** - `meta.duplicate: { id, title }` when one of the user's recipes already has
+    this video as its video or source, shown as a warning with a link. Identical requests running
+    at the same time share one import.
+  - Errors: `invalid_url` (400), `video_unavailable` (404, private/removed),
+    `youtube_unavailable` (503, API down or no key configured), `youtube_quota` (503, HTTP 429 or
+    quota/rate-limit reasons), `insufficient_description` (422, also when the AI finds no
+    recipe), `ai_unavailable` (503, AI down, not configured or not entitled). Nothing is ever
+    saved by the import itself. Logged as `recipe_import.youtube` / `recipe_import.failed`
+    (`source: 'youtube'`).
 - **Import diagnostics** — every URL import is logged (`backend/src/recipeImport/index.ts`):
   - `recipe_import.succeeded` (info): which tier found the recipe (`json-ld`, `microdata`,
     `markup` or `ai`), whether it was structured, fetch facts (final URL, status, content type,
@@ -453,8 +495,10 @@ AI features are flagged so they can later be sold as a subscription/payment add-
 - **Registry** — `AI_FEATURES` in `backend/src/aiFeatures.ts` lists every feature that calls an
   AI model: `url_import_fallback` (AI reads pages without usable recipe data),
   `url_import_retry` ("Import again with AI"), `photo_import` (recipe from a photo),
-  `image_search` (find an existing photo for a recipe without one) and `calorie_estimate`
-  (count a recipe's calories per serving). New AI
+  `image_search` (find an existing photo for a recipe without one), `calorie_estimate`
+  (count a recipe's calories per serving) and `youtube_import` (read a recipe from a YouTube
+  video description). Each costs `AI_CREDIT_COST` credits (1 for now), shown to the user before
+  the YouTube AI step. New AI
   code must add an entry there (and to `AI_FEATURE_IDS` in `frontend/src/lib/aiFeatures.ts`).
 - **Entitlement gate** — `canUseAiFeature(userId, feature)` is checked before the model is
   called; the policy currently allows every signed-in user and is the single place to plug in
@@ -558,7 +602,7 @@ All backend routes require the proxy headers and operate on the current user onl
 | DELETE | `/api/recipes/:id` | Delete a recipe |
 | POST | `/api/recipes/import` | Bulk import (max 500, transactional) |
 | POST | `/api/recipes/bulk-delete` | Delete several recipes `{ ids }` (max 500, transactional) |
-| POST | `/api/recipes/from-url` | Build a recipe draft from a website link (AI fallback when configured; body `{ url, forceAi? }` - `forceAi` re-reads the page with AI; response `meta: { method, aiUsed, aiAvailable }`) |
+| POST | `/api/recipes/from-url` | Build a recipe draft from a website link (AI fallback when configured; body `{ url, forceAi? }` - `forceAi` re-reads the page with AI; response `meta: { method, aiUsed, aiAvailable }`). YouTube links: body `{ url, useAi? }`; response `meta: { source: 'youtube', video, method, aiUsed, aiCredits, missing, recipePageUrl?, duplicate? }`, or `data: null` with `meta.aiConfirmationRequired` until `useAi: true` is sent; error codes `video_unavailable`, `youtube_unavailable`, `youtube_quota`, `insufficient_description`, `ai_unavailable` |
 | POST | `/api/recipes/from-photo` | AI reads a recipe from a photo (raw JPEG/PNG/WebP/GIF body, max 10 MB, 5 per minute) and returns a draft; nothing is saved |
 | POST | `/api/recipes/image-suggestions` | Existing photos of a dish from its source page and an AI web search (body `{ title, description?, ingredients?, sourceUrl? }`, 5 per minute); returns `candidates: [{ imageUrl, pageUrl, pageTitle?, origin }]` and `meta: { aiUsed }`; nothing is saved |
 | POST | `/api/recipes/calorie-estimate` | AI calories per serving (AI feature `calorie_estimate`, 10 per minute); body `{ recipeId }` (saves the result and returns the updated `recipe`) or a draft `{ title, servings?, ingredients }` (nothing saved); returns `{ caloriesPerServing, totalCalories, servings }`; error codes `ai_not_entitled`, `missing_ingredients`, `no_estimate`, `rate_limited`, `ai_unavailable` |
@@ -589,7 +633,7 @@ All backend routes require the proxy headers and operate on the current user onl
 | POST | `/api/share/view/:token/import` | Save a shared recipe to your own book |
 | POST | `/api/images` | Upload a recipe photo (raw image bytes) |
 | GET | `/api/images/:id` | Read an uploaded photo (no sign-in required) |
-| GET | `/api/ai-features` | Which AI features the user can use now (`{ url_import_fallback, url_import_retry, photo_import, image_search, calorie_estimate }`) |
+| GET | `/api/ai-features` | Which AI features the user can use now (`{ url_import_fallback, url_import_retry, photo_import, image_search, calorie_estimate, youtube_import }`) |
 | POST | `/api/feedback` | Send feedback about the app `{ rating: 1-5, comment?, page?, userAgent? }` |
 | GET | `/api/admin/me` | Whether the current user is an admin (`{ isAdmin }`) |
 | GET | `/api/admin/feedback` | Every user's feedback, newest first, with a rating summary (admins only, 403 otherwise) |

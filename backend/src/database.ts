@@ -94,6 +94,10 @@ export async function initDatabase() {
     if (!recipeColumns.some((c) => c.name === 'calories')) {
       db.exec(`ALTER TABLE recipes ADD COLUMN calories INTEGER`);
     }
+    // Who published an imported recipe, e.g. the website's or the YouTube channel's name.
+    if (!recipeColumns.some((c) => c.name === 'source_name')) {
+      db.exec(`ALTER TABLE recipes ADD COLUMN source_name TEXT`);
+    }
 
     // Create ingredients table
     db.exec(`

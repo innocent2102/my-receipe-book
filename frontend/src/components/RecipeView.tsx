@@ -17,7 +17,7 @@ import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import BoltIcon from '@mui/icons-material/BoltOutlined';
 import NextLink from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
-import { youTubeEmbedUrl } from '../lib/youtube';
+import { isYouTubeUrl, youTubeEmbedUrl } from '../lib/youtube';
 import { recipeCoverUrl } from '../lib/recipeImage';
 import { addPhotoButtonSx } from './RecipeCards';
 import { useTranslation } from '../i18n/LanguageProvider';
@@ -46,6 +46,7 @@ export type RecipeViewData = {
   tags?: string[];
   videoUrl?: string;
   sourceUrl?: string;
+  sourceName?: string;
   imageUrl?: string;
   servedWith?: ({ recipeId: string; title: string } | { url: string; title: string })[];
 };
@@ -497,14 +498,18 @@ export function RecipeView({
 
       {recipe.sourceUrl ? (
         <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
-          {t('recipe.source')}:{' '}
+          {t(isYouTubeUrl(recipe.sourceUrl) ? 'recipe.sourceVideo' : 'recipe.source')}:{' '}
           <Link
             href={recipe.sourceUrl}
             target="_blank"
             rel="noopener noreferrer nofollow"
-            title={t('recipe.sourceOpen')}
+            title={t(isYouTubeUrl(recipe.sourceUrl) ? 'recipe.sourceVideoOpen' : 'recipe.sourceOpen')}
           >
-            {recipe.sourceUrl}
+            {recipe.sourceName
+              ? isYouTubeUrl(recipe.sourceUrl)
+                ? `${recipe.sourceName} · YouTube`
+                : recipe.sourceName
+              : recipe.sourceUrl}
           </Link>
         </Typography>
       ) : null}

@@ -19,9 +19,12 @@ export type RecipeDraft = {
   videoUrl?: string;
   imageUrl?: string;
   sourceUrl: string;
+  /** Who published the recipe: the website's or the YouTube channel's name. */
+  sourceName?: string;
 };
 
 const MAX_TAGS = 8;
+const MAX_SOURCE_NAME = 200;
 const MAX_INGREDIENTS = 100;
 const MAX_INSTRUCTIONS = 100;
 const MAX_TEXT = 2000;
@@ -228,6 +231,16 @@ function parseVideoUrl(value: unknown): string | undefined {
  * Recipe photo. Schema.org allows a plain URL, an ImageObject or a list of either,
  * so every shape is tried before giving up. Relative paths are resolved against the page.
  */
+/** A publisher is a name or an Organization/Person node (possibly a list of them). */
+function parseSourceName(value: unknown): string | undefined {
+  for (const entry of asArray(value)) {
+    const name =
+      entry && typeof entry === 'object' ? toText((entry as Record<string, unknown>).name) : toText(entry);
+    if (name) return name.slice(0, MAX_SOURCE_NAME);
+  }
+  return undefined;
+}
+
 function parseImageUrl(value: unknown, sourceUrl: string): string | undefined {
   for (const entry of asArray(value)) {
     let candidate = '';
@@ -314,6 +327,7 @@ function buildDraft(parts: {
   videoUrl?: string;
   imageUrl?: string;
   sourceUrl: string;
+  sourceName?: string;
 }): TierResult {
   const ingredients = parseIngredientLines(parts.ingredientLines.slice(0, MAX_INGREDIENTS));
   // A title alone is not a recipe; rejecting lets the next extractor try the page.
@@ -343,6 +357,7 @@ function buildDraft(parts: {
       videoUrl: parts.videoUrl,
       imageUrl: parts.imageUrl,
       sourceUrl: parts.sourceUrl,
+      sourceName: parts.sourceName,
     },
   };
 }
@@ -382,6 +397,7 @@ function draftFromJsonLd(blocks: unknown[], sourceUrl: string): TierResult {
     videoUrl: parseVideoUrl(node.video),
     imageUrl: parseImageUrl(node.image ?? node.thumbnailUrl, sourceUrl),
     sourceUrl,
+    sourceName: parseSourceName(node.publisher),
   });
 }
 
@@ -430,6 +446,7 @@ function draftFromMicrodata(html: string, sourceUrl: string): TierResult {
     videoUrl: parseVideoUrl(props.video),
     imageUrl: parseImageUrl(props.image ?? props.thumbnailUrl, sourceUrl),
     sourceUrl,
+    sourceName: parseSourceName(props.publisher),
   });
 }
 
@@ -448,6 +465,7 @@ function draftFromMarkup(html: string, sourceUrl: string): TierResult {
     tags: [],
     imageUrl: parseImageUrl(found.imageUrl, sourceUrl),
     sourceUrl,
+    sourceName: pageSiteName(html),
   });
 }
 
@@ -513,6 +531,7 @@ export function analyzeRecipePage(html: string, sourceUrl: string): PageAnalysis
       draft.imageUrl = parseImageUrl(readOpenGraphImage(html), sourceUrl);
       if (draft.imageUrl) imageSource = 'open-graph';
     }
+    draft.sourceName ??= pageSiteName(html);
     return { draft, method, attempts, page, imageSource };
   }
 
@@ -553,6 +572,13 @@ function readOpenGraphImage(html: string): string | undefined {
   return match?.[0].match(/content=["']([^"']+)["']/i)?.[1];
 }
 
+/** The site's own name from its social preview (og:site_name), e.g. "BBC Good Food". */
+export function pageSiteName(html: string): string | undefined {
+  const match = html.match(/<meta[^>]+(?:property|name)=["']og:site_name["'][^>]*>/i);
+  const name = toText(match?.[0].match(/content=["']([^"']+)["']/i)?.[1]);
+  return name ? name.slice(0, MAX_SOURCE_NAME) : undefined;
+}
+
 /** The page's social preview photo (og:image / twitter:image), resolved to an absolute URL. */
 export function pageImageUrl(html: string, sourceUrl: string): string | undefined {
   return parseImageUrl(readOpenGraphImage(html), sourceUrl);
@@ -566,7 +592,8 @@ export function pageImageUrl(html: string, sourceUrl: string): string | undefine
 export function draftFromAiRecipe(
   recipe: AiRecipe,
   sourceUrl: string,
-  imageUrl?: string
+  imageUrl?: string,
+  sourceName?: string
 ): RecipeDraft | null {
   const result = buildDraft({
     title: toText(recipe.title ?? '') || 'Untitled recipe',
@@ -584,6 +611,7 @@ export function draftFromAiRecipe(
     tags: collectTags(recipe.tags),
     imageUrl,
     sourceUrl,
+    sourceName,
   });
   return 'draft' in result ? result.draft : null;
 }

@@ -262,6 +262,7 @@ export function recipeValuesOf(recipe: LocalRecipe): RecipeValues {
     videoUrl: recipe.videoUrl,
     imageUrl: recipe.imageUrl,
     sourceUrl: recipe.sourceUrl,
+    sourceName: recipe.sourceName,
     servedWith: recipe.servedWith,
   };
 }

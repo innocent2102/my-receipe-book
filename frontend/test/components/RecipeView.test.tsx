@@ -78,6 +78,24 @@ describe('RecipeView', () => {
     expect(screen.getByRole('button', { name: 'Act' })).toBeInTheDocument();
   });
 
+  it('names the source, and labels a YouTube source as the original video', () => {
+    const { unmount } = renderWithProviders(
+      <RecipeView recipe={{ id: 'r1', title: 'Soup', sourceUrl: 'https://example.com/soup', sourceName: 'Soup Blog' }} />
+    );
+    expect(screen.getByRole('link', { name: 'Soup Blog' })).toHaveAttribute('href', 'https://example.com/soup');
+    unmount();
+
+    renderWithProviders(
+      <RecipeView
+        recipe={{ id: 'r1', title: 'Soup', sourceUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', sourceName: 'Chef' }}
+      />
+    );
+    const link = screen.getByRole('link', { name: 'Chef · YouTube' });
+    expect(link).toHaveAttribute('href', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+    expect(link).toHaveAttribute('title', tr('recipe.sourceVideoOpen'));
+    expect(link.parentElement).toHaveTextContent(`${tr('recipe.sourceVideo')}:`);
+  });
+
   it('lists ingredients with amounts and skips blank steps', () => {
     renderWithProviders(<RecipeView recipe={recipe} />);
 

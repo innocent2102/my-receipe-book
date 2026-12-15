@@ -1,5 +1,11 @@
 import type { RecipeAiProvider } from '../recipeAi/provider.js';
-import { draftFromAiRecipe, pageImageUrl, type PageAnalysis, type RecipeDraft } from './extract.js';
+import {
+  draftFromAiRecipe,
+  pageImageUrl,
+  pageSiteName,
+  type PageAnalysis,
+  type RecipeDraft,
+} from './extract.js';
 import { ImportError } from './fetchPage.js';
 import { extractPageContent, type PageContent } from './pageContent.js';
 
@@ -102,7 +108,7 @@ export function createAiRecipeExtractor(provider: RecipeAiProvider): AiRecipeExt
         };
       }
       return {
-        draft: draftFromAiRecipe(result.recipe, url, pageImageUrl(html, url)),
+        draft: draftFromAiRecipe(result.recipe, url, pageImageUrl(html, url), pageSiteName(html)),
         details,
       };
     },

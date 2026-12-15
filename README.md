@@ -140,6 +140,19 @@ Only the readable text of the page (extracted with Mozilla Readability, max 20,0
 is sent, with `store: false`. Each AI import logs the model and token usage in
 `recipe_import.ai_fallback`.
 
+### YouTube import (YouTube Data API v3)
+
+Importing a YouTube link reads the video's title, channel and description with the official
+YouTube Data API v3 (the video and its audio are never downloaded). It is off until a key is set
+in `backend/.env` (or the service environment):
+
+| Variable | Purpose |
+| --- | --- |
+| `YOUTUBE_API_KEY` | An API key with the YouTube Data API v3 enabled, created in the Google Cloud console (APIs & Services → Credentials). Keep it secret; it is only used by the backend. |
+
+Each import costs one quota unit (`videos.list`), and answers are cached for 10 minutes. When
+the quota is used up, users see "Too many YouTube imports right now" (`youtube_quota`).
+
 ### Testing
 
 Unit tests use [Vitest](https://vitest.dev). Backend tests (`backend/test/`) run the routers with

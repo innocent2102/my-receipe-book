@@ -31,6 +31,8 @@ export type LocalRecipe = {
   videoUrl?: string;
   imageUrl?: string;
   sourceUrl?: string;
+  /** Who published the source, e.g. the YouTube channel a recipe was imported from. */
+  sourceName?: string;
   servedWith?: ServedWithLink[];
   createdAt?: string;
   updatedAt?: string;
@@ -53,6 +55,8 @@ export type RecipeValues = {
   videoUrl?: string;
   imageUrl?: string;
   sourceUrl?: string;
+  /** Who published the source, e.g. the YouTube channel a recipe was imported from. */
+  sourceName?: string;
   servedWith?: ServedWithLink[];
 };
 
@@ -217,6 +221,7 @@ function toLocalRecipe(
     videoUrl: values.videoUrl,
     imageUrl: values.imageUrl,
     sourceUrl: values.sourceUrl,
+    sourceName: values.sourceName,
     servedWith: values.servedWith,
     createdAt,
     updatedAt,
