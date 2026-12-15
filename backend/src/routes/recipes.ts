@@ -1031,11 +1031,9 @@ router.post('/calorie-estimate', async (req, res) => {
     }
 
     if (savedId) {
-      db.prepare('UPDATE recipes SET calories = ?, updated_at = ? WHERE id = ?').run(
-        caloriesPerServing,
-        new Date().toISOString(),
-        savedId
-      );
+      // Filling in calories is not an edit, so updated_at stays: the recipe keeps its place in
+      // the newest-first list instead of jumping to the top.
+      db.prepare('UPDATE recipes SET calories = ? WHERE id = ?').run(caloriesPerServing, savedId);
     }
     logger.info('calorie_estimate.succeeded', {
       ...context,

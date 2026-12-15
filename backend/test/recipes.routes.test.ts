@@ -1232,6 +1232,18 @@ describe('POST /api/recipes/calorie-estimate', () => {
     info.mockRestore();
   });
 
+  it('keeps the recipe in its place in the newest-first list', async () => {
+    const older = await createRecipe(api, USER_A, { title: 'Older' });
+    db().prepare('UPDATE recipes SET updated_at = ? WHERE id = ?').run('2020-01-01T00:00:00.000Z', older.id);
+    await createRecipe(api, USER_A, { title: 'Newer' });
+    aiProvider.estimateCalories.mockResolvedValueOnce(estimate(1200, 4));
+
+    const res = await send(USER_A, { recipeId: older.id });
+
+    expect(res.body.data.recipe.updatedAt).toBe('2020-01-01T00:00:00.000Z');
+    const list = await api.get('/api/recipes').set(asUser(USER_A));
+    expect(list.body.data.map((r: any) => r.title)).toEqual(['Newer', 'Older']);
+  });
   it("does not touch another user's recipe", async () => {
     const recipe = await createRecipe(api, USER_A);
 

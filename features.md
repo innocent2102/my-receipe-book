@@ -312,7 +312,7 @@ for users who turned them off.
   and the planner's per-meal button call `POST /api/recipes/calorie-estimate` (AI feature `calorie_estimate`, 10 per minute).
   The model estimates the whole recipe's kcal from the ingredients and the result is divided by
   the servings (`estimateCalories` in `backend/src/recipeAi/openaiProvider.ts`,
-  `backend/src/recipeAi/calorieSchema.ts`). With `{ recipeId }` the saved recipe is updated;
+  `backend/src/recipeAi/calorieSchema.ts`). With `{ recipeId }` the saved recipe is updated (its `updated_at` stays, so it keeps its place in the list);
   with a draft from the form nothing is saved. Outcomes are logged as
   `calorie_estimate.succeeded/no_estimate/failed/rate_limited`.
 - **Imported calories** — URL imports read schema.org `nutrition.calories` from JSON-LD and
