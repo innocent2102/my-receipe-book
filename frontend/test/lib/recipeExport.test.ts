@@ -73,6 +73,16 @@ describe('toExportRecipe', () => {
     expect(toExportRecipe({ title: 'x' })).toEqual({ title: 'x', ingredients: [], instructions: [] });
   });
 
+  it('keeps step timers, including an explicitly empty list, and the rating and notes', () => {
+    const timers = [{ step: 1, seconds: 1200, maxSeconds: 1500, text: '20–25 minutes', label: 'Bake' }];
+    expect(toExportRecipe({ title: 'Cake', instructions: ['Mix', 'Bake'], timers, rating: 4, notes: 'Less sugar' })).toMatchObject({
+      timers,
+      rating: 4,
+      notes: 'Less sugar',
+    });
+    expect(toExportRecipe({ title: 'Cake', timers: [] })).toHaveProperty('timers', []);
+  });
+
   it('exports recipe links by title and keeps web links with their name', () => {
     const result = toExportRecipe({
       title: 'Steak',

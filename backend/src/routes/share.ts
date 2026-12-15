@@ -31,6 +31,14 @@ function findShareByRecipe(db: Database, recipeId: string): ShareRow | undefined
     | undefined;
 }
 
+/** The shared recipe without what is personal to its owner: their rating and cooking notes. */
+function loadSharedRecipe(db: Database, recipeId: string) {
+  const recipe = loadRecipeDetail(db, recipeId);
+  if (!recipe) return null;
+  const { rating: _rating, notes: _notes, ...shared } = recipe;
+  return shared;
+}
+
 function unavailable(res: import('express').Response) {
   return res.status(503).json({ success: false, error: 'Database unavailable' });
 }
@@ -52,7 +60,7 @@ router.get('/view/:token', (req, res) => {
     return res.status(404).json({ success: false, error: 'Share link not found' });
   }
 
-  const recipe = loadRecipeDetail(db, share.recipe_id);
+  const recipe = loadSharedRecipe(db, share.recipe_id);
   if (!recipe) {
     return res.status(404).json({ success: false, error: 'Share link not found' });
   }
@@ -80,7 +88,7 @@ router.post('/view/:token/import', (req, res) => {
     return res.status(404).json({ success: false, error: 'Share link not found' });
   }
 
-  const recipe = loadRecipeDetail(db, share.recipe_id);
+  const recipe = loadSharedRecipe(db, share.recipe_id);
   if (!recipe) {
     return res.status(404).json({ success: false, error: 'Share link not found' });
   }

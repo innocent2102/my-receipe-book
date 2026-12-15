@@ -89,6 +89,8 @@ export type RecipeRow = {
   image_url: string | null;
   served_with?: string | null;
   calories?: number | null;
+  rating?: number | null;
+  notes?: string | null;
   user_id: string | null;
   created_at: string;
   updated_at: string;
@@ -107,6 +109,7 @@ type InstructionRow = {
   recipe_id: string;
   step_number: number;
   instruction: string;
+  timers?: string | null;
 };
 
 function parseTags(tags: string | null): string[] | undefined {
@@ -134,7 +137,100 @@ export type RecipeInput = {
   sourceName?: unknown;
   imageUrl?: unknown;
   servedWith?: unknown;
+  timers?: unknown;
+  rating?: unknown;
+  notes?: unknown;
 };
+
+/** A cooking timer as stored on its step (the step is implied by the instruction row). */
+type StoredTimer = {
+  /** Suggested duration; the lower bound of a range such as "20-25 minutes". */
+  seconds: number;
+  /** Upper bound of a range. */
+  maxSeconds?: number;
+  /** The phrase the timer was detected from, e.g. "20 minutes"; absent for timers added by hand. */
+  text?: string;
+  label?: string;
+};
+
+/** A cooking timer in the API: `step` is the 0-based index into `instructions`. */
+export type RecipeTimer = StoredTimer & { step: number };
+
+export const MAX_TIMER_SECONDS = 48 * 60 * 60;
+const MAX_TIMERS_PER_STEP = 10;
+const MAX_TIMER_TEXT = 100;
+const MAX_NOTES = 10_000;
+
+function normalizeTimerSeconds(value: unknown): number | null {
+  const parsed = toOptionalNumber(value);
+  if (parsed === null) return null;
+  const rounded = Math.round(parsed);
+  return rounded > 0 && rounded <= MAX_TIMER_SECONDS ? rounded : null;
+}
+
+function normalizeTimerText(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const text = value.replace(/\s+/g, ' ').trim().slice(0, MAX_TIMER_TEXT);
+  return text || undefined;
+}
+
+/**
+ * Timers per kept step, or null when the payload has none (older clients and imports),
+ * in which case the app detects them from the instruction text. `keptSteps` maps the
+ * index of each step in the payload to its index once empty steps are dropped.
+ */
+function normalizeTimers(value: unknown, keptSteps: Map<number, number>, stepCount: number): StoredTimer[][] | null {
+  if (!Array.isArray(value)) return null;
+  const perStep: StoredTimer[][] = Array.from({ length: stepCount }, () => []);
+  for (const raw of value) {
+    if (typeof raw !== 'object' || raw === null) continue;
+    const entry = raw as Record<string, unknown>;
+    const step = typeof entry.step === 'number' ? keptSteps.get(entry.step) : undefined;
+    const seconds = normalizeTimerSeconds(entry.seconds);
+    if (step === undefined || seconds === null || perStep[step].length >= MAX_TIMERS_PER_STEP) continue;
+    const maxSeconds = normalizeTimerSeconds(entry.maxSeconds);
+    const text = normalizeTimerText(entry.text);
+    const label = normalizeTimerText(entry.label);
+    perStep[step].push({
+      seconds,
+      ...(maxSeconds !== null && maxSeconds > seconds ? { maxSeconds } : {}),
+      ...(text ? { text } : {}),
+      ...(label ? { label } : {}),
+    });
+  }
+  return perStep;
+}
+
+function parseStoredTimers(value: string | null | undefined): StoredTimer[] | null {
+  if (value == null) return null;
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return Array.isArray(parsed) ? (parsed as StoredTimer[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Flattens the per-step timers of a recipe; undefined while none were ever stored. */
+function presentTimers(rows: InstructionRow[]): RecipeTimer[] | undefined {
+  const perStep = rows.map((row) => parseStoredTimers(row.timers));
+  if (perStep.every((timers) => timers === null)) return undefined;
+  return perStep.flatMap((timers, step) => (timers ?? []).map((timer) => ({ step, ...timer })));
+}
+
+/** The owner's 1-5 star rating, otherwise null. */
+function normalizeRating(value: unknown): number | null {
+  const parsed = toOptionalNumber(value);
+  if (parsed === null) return null;
+  const rounded = Math.round(parsed);
+  return rounded >= 1 && rounded <= 5 ? rounded : null;
+}
+
+function normalizeNotes(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const notes = value.replace(/\r\n?/g, '\n').trim().slice(0, MAX_NOTES);
+  return notes || null;
+}
 
 const MAX_SERVED_WITH = 20;
 const MAX_LINK_TITLE = 200;
@@ -287,6 +383,10 @@ type NormalizedRecipe = {
   imageUrl: string | null;
   ingredients: { name: string; amount: number; unit: string }[];
   instructions: string[];
+  /** Timers of each step in `instructions`, or null when the recipe has no timer definitions. */
+  stepTimers: StoredTimer[][] | null;
+  rating: number | null;
+  notes: string | null;
   servedWith: ServedWithInput[];
 };
 
@@ -396,12 +496,16 @@ function normalizeRecipeInput(raw: RecipeInput): NormalizedRecipe | null {
         .filter((ing) => ing.name !== '')
     : [];
 
-  const instructions = Array.isArray(raw.instructions)
-    ? raw.instructions
-        .filter((step): step is string => typeof step === 'string')
-        .map((step) => step.trim())
-        .filter((step) => step !== '')
-    : [];
+  const instructions: string[] = [];
+  const keptSteps = new Map<number, number>();
+  if (Array.isArray(raw.instructions)) {
+    raw.instructions.forEach((step: unknown, index: number) => {
+      const text = typeof step === 'string' ? step.trim() : '';
+      if (!text) return;
+      keptSteps.set(index, instructions.length);
+      instructions.push(text);
+    });
+  }
 
   const sourceUrl = normalizeSourceUrl(raw.sourceUrl);
   return {
@@ -419,6 +523,9 @@ function normalizeRecipeInput(raw: RecipeInput): NormalizedRecipe | null {
     imageUrl: normalizeImageUrl(raw.imageUrl),
     ingredients,
     instructions,
+    stepTimers: normalizeTimers(raw.timers, keptSteps, instructions.length),
+    rating: normalizeRating(raw.rating),
+    notes: normalizeNotes(raw.notes),
     servedWith: normalizeServedWith(raw.servedWith),
   };
 }
@@ -426,18 +533,35 @@ function normalizeRecipeInput(raw: RecipeInput): NormalizedRecipe | null {
 function recipeInsertStatements(db: Database) {
   return {
     recipe: db.prepare(`
-      INSERT INTO recipes (id, title, description, prep_time, cook_time, servings, calories, tags, video_url, source_url, source_name, image_url, served_with, user_id, created_at, updated_at)
-      VALUES (@id, @title, @description, @prep_time, @cook_time, @servings, @calories, @tags, @video_url, @source_url, @source_name, @image_url, @served_with, @user_id, @created_at, @updated_at)
+      INSERT INTO recipes (id, title, description, prep_time, cook_time, servings, calories, rating, notes, tags, video_url, source_url, source_name, image_url, served_with, user_id, created_at, updated_at)
+      VALUES (@id, @title, @description, @prep_time, @cook_time, @servings, @calories, @rating, @notes, @tags, @video_url, @source_url, @source_name, @image_url, @served_with, @user_id, @created_at, @updated_at)
     `),
     ingredient: db.prepare(`
       INSERT INTO ingredients (id, recipe_id, name, amount, unit, position)
       VALUES (@id, @recipe_id, @name, @amount, @unit, @position)
     `),
     instruction: db.prepare(`
-      INSERT INTO instructions (id, recipe_id, step_number, instruction)
-      VALUES (@id, @recipe_id, @step_number, @instruction)
+      INSERT INTO instructions (id, recipe_id, step_number, instruction, timers)
+      VALUES (@id, @recipe_id, @step_number, @instruction, @timers)
     `),
   };
+}
+
+function insertInstructions(
+  statement: ReturnType<typeof recipeInsertStatements>['instruction'],
+  recipeId: string,
+  recipe: NormalizedRecipe
+): void {
+  recipe.instructions.forEach((text, index) => {
+    const timers = recipe.stepTimers?.[index];
+    statement.run({
+      id: generateRecipeId(),
+      recipe_id: recipeId,
+      step_number: index + 1,
+      instruction: text,
+      timers: timers ? JSON.stringify(timers) : null,
+    });
+  });
 }
 
 function insertIngredients(
@@ -473,6 +597,8 @@ function insertRecipe(
     cook_time: recipe.cookTime,
     servings: recipe.servings,
     calories: recipe.calories,
+    rating: recipe.rating,
+    notes: recipe.notes,
     tags: recipe.tags,
     video_url: recipe.videoUrl,
     source_url: recipe.sourceUrl,
@@ -485,15 +611,7 @@ function insertRecipe(
   });
 
   insertIngredients(statements.ingredient, recipeId, recipe.ingredients);
-
-  recipe.instructions.forEach((text, index) => {
-    statements.instruction.run({
-      id: generateRecipeId(),
-      recipe_id: recipeId,
-      step_number: index + 1,
-      instruction: text,
-    });
-  });
+  insertInstructions(statements.instruction, recipeId, recipe);
 
   rememberIngredientNames(db, userId, recipe.ingredients.map((ing) => ing.name));
   rememberTags(db, userId, recipe.tagList);
@@ -518,6 +636,8 @@ function updateRecipe(
          cook_time = @cook_time,
          servings = @servings,
          calories = @calories,
+         rating = @rating,
+         notes = @notes,
          tags = @tags,
          video_url = @video_url,
          source_url = @source_url,
@@ -535,6 +655,8 @@ function updateRecipe(
     cook_time: recipe.cookTime,
     servings: recipe.servings,
     calories: recipe.calories,
+    rating: recipe.rating,
+    notes: recipe.notes,
     tags: recipe.tags,
     video_url: recipe.videoUrl,
     source_url: recipe.sourceUrl,
@@ -550,15 +672,7 @@ function updateRecipe(
   db.prepare('DELETE FROM instructions WHERE recipe_id = ?').run(recipeId);
 
   insertIngredients(statements.ingredient, recipeId, recipe.ingredients);
-
-  recipe.instructions.forEach((text, index) => {
-    statements.instruction.run({
-      id: generateRecipeId(),
-      recipe_id: recipeId,
-      step_number: index + 1,
-      instruction: text,
-    });
-  });
+  insertInstructions(statements.instruction, recipeId, recipe);
 
   rememberIngredientNames(db, userId, recipe.ingredients.map((ing) => ing.name));
   rememberTags(db, userId, recipe.tagList);
@@ -594,6 +708,9 @@ export function loadRecipeDetail(db: Database, recipeId: string) {
     cookTime: row.cook_time ?? undefined,
     servings: row.servings ?? undefined,
     calories: row.calories ?? undefined,
+    timers: presentTimers(instRows),
+    rating: row.rating ?? undefined,
+    notes: row.notes ?? undefined,
     tags: parseTags(row.tags),
     videoUrl: row.video_url ?? undefined,
     sourceUrl: row.source_url ?? undefined,
@@ -677,7 +794,7 @@ export function toRecipeSummaries(db: Database, recipes: RecipeRow[]) {
 
   const data = recipes.map((r) => {
     const ings = ingredientsByRecipe.get(r.id) ?? [];
-    const insts = instructionsByRecipe.get(r.id) ?? [];
+    const insts = (instructionsByRecipe.get(r.id) ?? []).sort((a, b) => a.step_number - b.step_number);
     return {
       id: r.id,
       title: r.title,
@@ -688,11 +805,14 @@ export function toRecipeSummaries(db: Database, recipes: RecipeRow[]) {
         amount: ing.amount,
         unit: ing.unit,
       })),
-      instructions: insts.sort((a, b) => a.step_number - b.step_number).map((i) => i.instruction),
+      instructions: insts.map((i) => i.instruction),
       prepTime: r.prep_time ?? undefined,
       cookTime: r.cook_time ?? undefined,
       servings: r.servings ?? undefined,
       calories: r.calories ?? undefined,
+      timers: presentTimers(insts),
+      rating: r.rating ?? undefined,
+      notes: r.notes ?? undefined,
       tags: parseTags(r.tags),
       videoUrl: r.video_url ?? undefined,
       sourceUrl: r.source_url ?? undefined,

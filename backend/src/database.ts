@@ -98,6 +98,13 @@ export async function initDatabase() {
     if (!recipeColumns.some((c) => c.name === 'source_name')) {
       db.exec(`ALTER TABLE recipes ADD COLUMN source_name TEXT`);
     }
+    // The owner's own rating (1-5) and personal cooking notes; never shown on share links.
+    if (!recipeColumns.some((c) => c.name === 'rating')) {
+      db.exec(`ALTER TABLE recipes ADD COLUMN rating INTEGER`);
+    }
+    if (!recipeColumns.some((c) => c.name === 'notes')) {
+      db.exec(`ALTER TABLE recipes ADD COLUMN notes TEXT`);
+    }
 
     // Create ingredients table
     db.exec(`
@@ -187,6 +194,13 @@ export async function initDatabase() {
         FOREIGN KEY (recipe_id) REFERENCES recipes(id) ON DELETE CASCADE
       )
     `);
+
+    // Cooking timers of a step as JSON ([{ seconds, maxSeconds?, text?, label? }]). NULL means
+    // the recipe has no timer definitions yet, so the app detects them from the text.
+    const instructionColumns = db.prepare('PRAGMA table_info(instructions)').all() as { name: string }[];
+    if (!instructionColumns.some(({ name }) => name === 'timers')) {
+      db.exec('ALTER TABLE instructions ADD COLUMN timers TEXT');
+    }
 
     // Create grocery_lists table
     db.exec(`

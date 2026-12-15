@@ -23,12 +23,28 @@ import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdfOutlined';
 import PrintIcon from '@mui/icons-material/PrintOutlined';
 import ShoppingCartIcon from '@mui/icons-material/ShoppingCartOutlined';
 import ShareIcon from '@mui/icons-material/Share';
+import SoupKitchenIcon from '@mui/icons-material/SoupKitchenOutlined';
 import { AddToGroceryDialog } from '../../../components/AddToGroceryDialog';
 import { RecipeView } from '../../../components/RecipeView';
 import { RecipePrintView } from '../../../components/RecipePrintView';
 import { ShareRecipeDialog } from '../../../components/ShareRecipeDialog';
 import { PlanRecipeDialog } from '../../../components/PlanRecipeDialog';
 import { AppHeader } from '../../../components/AppHeader';
+import {
+  CookingMode,
+  StartCookingDialog,
+  cookingSteps,
+  type FinishCookingValues,
+} from '../../../components/CookingMode';
+import { useRecipeTimerStarter } from '../../../components/RecipeTimerStarter';
+import {
+  type CookingSession,
+  clearCookingSession,
+  loadCookingSession,
+  newCookingSession,
+  saveCookingSession,
+} from '../../../lib/cookingSession';
+import { uploadRecipeImage } from '../../../lib/recipeImage';
 import { isoDate } from '../../../lib/week';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
@@ -47,7 +63,14 @@ import {
   syncedRecipeId,
   type LocalRecipe,
 } from '../../../lib/localDb';
-import { RequestError, UnauthorizedError, refreshRecipe, setRecipeImage } from '../../../lib/recipeSync';
+import {
+  RequestError,
+  UnauthorizedError,
+  recipeValuesOf,
+  refreshRecipe,
+  saveRecipe,
+  setRecipeImage,
+} from '../../../lib/recipeSync';
 import { useAiFeatures } from '../../../lib/aiFeatures';
 import { AddRecipeImageDialog } from '../../../components/AddRecipeImageDialog';
 import {
@@ -85,6 +108,13 @@ export default function RecipeDetailPage() {
   const [imageQueued, setImageQueued] = useState(false);
   const aiFeatures = useAiFeatures(status === 'authenticated' && online);
   const { settings: calorieSettings } = useCalorieSettings();
+  const [savedSession, setSavedSession] = useState<CookingSession | null>(null);
+  const [startCookingOpen, setStartCookingOpen] = useState(false);
+  const [cooking, setCooking] = useState<CookingSession | null>(null);
+  const [cookingNotice, setCookingNotice] = useState<string | null>(null);
+  const { requestTimer, timerDialog } = useRecipeTimerStarter(
+    recipe ?? { id: recipeId ?? '', title: '', instructions: [] }
+  );
 
   const callbackUrl = recipeId ? `/recipes/${encodeURIComponent(recipeId)}` : '/recipes';
 
@@ -172,6 +202,18 @@ export default function RecipeDetailPage() {
     }
   }, [userId, status, loadRecipe]);
 
+  // An unfinished cooking session of this recipe, offered for resuming.
+  useEffect(() => {
+    if (!userId || !recipe?.id) return;
+    let cancelled = false;
+    void loadCookingSession(userId, recipe.id).then((session) => {
+      if (!cancelled) setSavedSession(session);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, recipe?.id, cooking]);
+
   // Follows a background sync, e.g. the recipe receiving its server id.
   useLocalChanges(() => {
     void showLocalCopy();
@@ -185,6 +227,51 @@ export default function RecipeDetailPage() {
   const groceryCandidates = (recipe?.ingredients ?? []).filter(
     (ingredient) => ingredient.name.trim() !== ''
   );
+
+  const startCooking = ({ resume, servings }: { resume: boolean; servings: number | null }) => {
+    if (!recipe) return;
+    const session =
+      resume && savedSession ? { ...savedSession, servings } : newCookingSession(recipe.id, servings);
+    if (userId) void saveCookingSession(userId, session);
+    setStartCookingOpen(false);
+    setCooking(session);
+  };
+
+  const finishCooking = async ({ rating, note, photo }: FinishCookingValues) => {
+    if (!recipe || !userId) return;
+    let imageUrl = recipe.imageUrl;
+    if (photo) {
+      const uploaded = await uploadRecipeImage(photo);
+      if ('errorCode' in uploaded) throw new Error(t('cooking.photoFailed'));
+      imageUrl = uploaded.url;
+    }
+    const trimmedNote = note.trim();
+    const notes = trimmedNote
+      ? [recipe.notes, `${new Date().toLocaleDateString(locale)}: ${trimmedNote}`].filter(Boolean).join('\n\n')
+      : recipe.notes;
+    const changed = (rating !== null && rating !== recipe.rating) || notes !== recipe.notes || imageUrl !== recipe.imageUrl;
+    if (changed) {
+      try {
+        const saved = await saveRecipe(
+          userId,
+          { ...recipeValuesOf(recipe), rating: rating ?? recipe.rating, notes, imageUrl },
+          recipe.id
+        );
+        setRecipe(saved.recipe);
+        if (saved.queued) setImageQueued(true);
+      } catch (e) {
+        if (e instanceof UnauthorizedError) {
+          router.replace(`/login?callbackUrl=${encodeURIComponent(callbackUrl)}`);
+          return;
+        }
+        throw e;
+      }
+    }
+    await clearCookingSession(userId, recipe.id);
+    setCooking(null);
+    setSavedSession(null);
+    setCookingNotice(t('cooking.finished'));
+  };
 
   const handleImageSave = async (imageUrl: string) => {
     if (!recipe || !userId) return;
@@ -312,9 +399,21 @@ export default function RecipeDetailPage() {
             recipe={recipe}
             showCalories={calorieSettings.calorieTracking}
             onAddImage={() => setImageOpen(true)}
+            onStartTimer={requestTimer}
             recipeHref={(id) => `/recipes/${encodeURIComponent(id)}`}
             actions={
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+                <Button
+                  fullWidth
+                  size="large"
+                  variant="contained"
+                  color="secondary"
+                  startIcon={<SoupKitchenIcon />}
+                  onClick={() => setStartCookingOpen(true)}
+                  disabled={cookingSteps(recipe).length === 0}
+                >
+                  {savedSession ? t('cooking.continueAction') : t('cooking.startAction')}
+                </Button>
                 <Button
                   fullWidth
                   size="large"
@@ -340,6 +439,41 @@ export default function RecipeDetailPage() {
           />
         ) : null}
       </Container>
+
+      {recipe ? (
+        <StartCookingDialog
+          open={startCookingOpen}
+          recipe={recipe}
+          session={savedSession}
+          onClose={() => setStartCookingOpen(false)}
+          onStart={startCooking}
+        />
+      ) : null}
+
+      {recipe && cooking ? (
+        <CookingMode
+          key={`${recipe.id}-${cooking.startedAt}`}
+          recipe={recipe}
+          userId={userId}
+          initialSession={cooking}
+          online={online}
+          onClose={() => setCooking(null)}
+          onFinish={finishCooking}
+        />
+      ) : null}
+
+      {timerDialog}
+
+      <Snackbar
+        open={cookingNotice !== null}
+        autoHideDuration={5000}
+        onClose={() => setCookingNotice(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      >
+        <Alert severity="success" onClose={() => setCookingNotice(null)}>
+          {cookingNotice}
+        </Alert>
+      </Snackbar>
 
       <PlanRecipeDialog
         calorieTracking={calorieSettings.calorieTracking}

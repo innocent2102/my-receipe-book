@@ -243,6 +243,66 @@ implementation so the list is easy to keep up to date.
   `recipe_image_search.page_failed` and `recipe_image_search.rate_limited`.
 - **Replaced and deleted photos are cleaned up** once no recipe points at them any more.
 
+## Cooking mode
+
+- **Start cooking** — the recipe page's first action ("Continue cooking" while a session is
+  unfinished) asks for the number of servings, scaling the ingredient amounts, and opens a
+  full-screen, distraction-free view without the app's navigation (`StartCookingDialog` and
+  `CookingMode` in `frontend/src/components/CookingMode.tsx`, wired in
+  `frontend/src/app/recipes/[id]/page.tsx`). Disabled for recipes without steps.
+- **One step at a time** in large text, with big Previous / Next buttons, "Step X of Y", a
+  progress bar, a row of numbered buttons to jump to any step, the left/right arrow keys and
+  "Mark as done" per step.
+- **Ingredients** — the ingredients the current step mentions are shown next to it (matched by
+  name, `ingredientsForStep` in `frontend/src/lib/cookingSession.ts`), and the full list opens in
+  a drawer without leaving cooking mode. Amounts follow the chosen servings and each ingredient
+  can be ticked as prepared/used.
+- **Screen stays on** through the Screen Wake Lock API where supported; the lock is released when
+  cooking mode closes (`useWakeLock`).
+- **Voice navigation** (optional, only where the browser supports speech recognition) —
+  "next step", "previous step", "repeat" (reads the step aloud) and "show ingredients", in
+  English and Polish ("dalej", "wstecz", "powtórz", "składniki"); it can be turned off at any time
+  (`matchVoiceCommand`, `useVoiceCommands`, `useSpeak`).
+- **Session kept on the device** — the current step, completed steps, ticked ingredients and
+  servings are saved in the on-device database (`cooking.<recipeId>` in the local key-value store)
+  on every change, so the user can leave, go offline or reload; reopening offers Resume or Start
+  over.
+- **Finishing** — after the last step "Finish" asks (optionally) for a 1–5 star rating, a cooking
+  note (appended to the recipe's notes with the date) and a photo of the dish (replaces the
+  recipe photo; needs a connection), then returns to the recipe page and clears the session
+  (`FinishCookingDialog`). If this recipe's timers are still running, the user first confirms
+  cancelling them.
+- **Rating and personal notes** can also be edited in the recipe form ("Your notes") and are shown
+  on the recipe page; they are private — share links and copies of shared recipes leave them out
+  (`backend/src/routes/share.ts`).
+
+## Kitchen timers
+
+- **Durations detected in the steps** — "30 seconds", "20 minutes", "2 hours", "1 hour and 30
+  minutes", "15 min", ranges like "20–25 minutes", in English and Polish ("20 minut",
+  "1 godz. i 15 min", "pół godziny"). Temperatures, amounts and other numbers are ignored
+  (`detectDurations` in `frontend/src/lib/durations.ts`, deterministic, no AI).
+- **Timers saved with the recipe** — each step's timers (`{ step, seconds, maxSeconds?, text?,
+  label? }`, max 10 per step, up to 48 h) are stored in `instructions.timers`
+  (`normalizeTimers` in `backend/src/routes/recipes.ts`). The recipe form detects them while a step
+  is typed and shows them as chips under the step: click to correct the duration, range or name,
+  delete to remove, "Add timer" to add one by hand. Recipes saved before timers existed, and
+  imported ones, get detected timers on the fly (no `timers` field means "detect"; an empty list
+  means "none"). Timers are part of the JSON export/import.
+- **Interactive timer chips** in the steps on the recipe page and in cooking mode; tapping one lets
+  the user pick a value from a range or adjust the duration before starting — nothing starts on
+  its own (`InstructionText`, `RecipeTimerStarter`, `TimerEditDialog`).
+- **Timer panel** — any number of timers run at once, each with a countdown, progress bar,
+  pause/resume, reset, ±1 minute and cancel, plus custom timers; it opens from a floating button
+  available on every page (`TimerHost`, `TimerPanel` in `frontend/src/components/TimerHost.tsx`,
+  mounted in `frontend/src/providers/Providers.tsx`).
+- **Accurate and persistent** — timers count from absolute end times (`frontend/src/lib/kitchenTimers.ts`),
+  are saved in the on-device database, survive navigation, reloads and offline use, and catch up
+  when the tab wakes; a timer that ran out while the app was closed shows as finished on return.
+- **Alarms** — a finished timer shows an alert naming the timer and recipe with +1 min, +5 min and
+  Dismiss, plays a sound, vibrates and shows a device notification where allowed; notification
+  permission is asked only when the first timer starts (`frontend/src/lib/timerAlerts.ts`).
+  Alarms are not guaranteed while the browser is closed.
 ## Shopping list
 
 - **One shopping list per user**, created automatically on first use
@@ -597,7 +657,7 @@ All backend routes require the proxy headers and operate on the current user onl
 | GET | `/api/health` | Service and database status |
 | GET | `/api/recipes` | List the user's recipes |
 | GET | `/api/recipes/:id` | Fetch one recipe |
-| POST | `/api/recipes` | Create a recipe |
+| POST | `/api/recipes` | Create a recipe (besides the content: optional per-step `timers`, the owner's `rating` 1–5 and `notes`) |
 | PUT | `/api/recipes/:id` | Update a recipe |
 | DELETE | `/api/recipes/:id` | Delete a recipe |
 | POST | `/api/recipes/import` | Bulk import (max 500, transactional) |

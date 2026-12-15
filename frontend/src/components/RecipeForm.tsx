@@ -13,7 +13,10 @@ import {
   Stack,
   Alert,
   Autocomplete,
+  Rating,
 } from '@mui/material';
+import TimerOutlinedIcon from '@mui/icons-material/TimerOutlined';
+import AlarmAddIcon from '@mui/icons-material/AlarmAdd';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import AddIcon from '@mui/icons-material/Add';
@@ -46,12 +49,41 @@ import {
   useCalorieSettings,
 } from '../lib/calories';
 import { useOnline } from '../lib/useOnline';
+import {
+  type RecipeTimer,
+  detectDurations,
+  formatDuration,
+  reconcileStepTimers,
+} from '../lib/durations';
 import { AiBadge } from './AiBadge';
+import { TimerEditDialog, type TimerDraft } from './TimerEditDialog';
 import { RecipeThumbnail } from './RecipeThumbnail';
+
+type StepTimer = Omit<RecipeTimer, 'step'>;
 
 interface InstructionItem {
   id: string;
   text: string;
+  timers: StepTimer[];
+}
+
+function stepTimersOf(text: string, step: number, timers: RecipeTimer[] | undefined): StepTimer[] {
+  if (!timers) {
+    // Recipes saved before timers existed: offer what the text says.
+    return detectDurations(text).map(({ text: phrase, seconds, maxSeconds }) => ({
+      seconds,
+      ...(maxSeconds !== undefined ? { maxSeconds } : {}),
+      text: phrase,
+    }));
+  }
+  return timers.filter((timer) => timer.step === step).map(({ step: _step, ...timer }) => timer);
+}
+
+function timerChipLabel(timer: StepTimer): string {
+  const duration = timer.maxSeconds
+    ? `${formatDuration(timer.seconds)} – ${formatDuration(timer.maxSeconds)}`
+    : formatDuration(timer.seconds);
+  return timer.label ? `${timer.label} · ${duration}` : duration;
 }
 
 export interface RecipeFormValues {
@@ -64,6 +96,12 @@ export interface RecipeFormValues {
   servings?: number;
   /** kcal per serving. */
   calories?: number;
+  /** Timers of the steps; `step` indexes `instructions`. */
+  timers?: RecipeTimer[];
+  /** The owner's 1-5 star rating. */
+  rating?: number;
+  /** The owner's personal cooking notes. */
+  notes?: string;
   tags?: string[];
   videoUrl?: string;
   imageUrl?: string;
@@ -149,8 +187,15 @@ export function RecipeForm({
   }, [ingredients]);
 
   const [instructions, setInstructions] = useState<InstructionItem[]>(() =>
-    (initialValues?.instructions ?? []).map((text) => ({ id: generateId(), text }))
+    (initialValues?.instructions ?? []).map((text, step) => ({
+      id: generateId(),
+      text,
+      timers: stepTimersOf(text, step, initialValues?.timers),
+    }))
   );
+  const [timerEditor, setTimerEditor] = useState<{ stepId: string; index: number | null } | null>(null);
+  const [rating, setRating] = useState<number | null>(initialValues?.rating ?? null);
+  const [notes, setNotes] = useState(initialValues?.notes ?? '');
   const instructionInputs = useRef(new Map<string, HTMLTextAreaElement>());
   const pendingStepFocus = useRef<string | null>(null);
   useLayoutEffect(() => {
@@ -258,6 +303,7 @@ export function RecipeForm({
       {
         id,
         text: '',
+        timers: [],
       },
     ]);
   };
@@ -268,7 +314,41 @@ export function RecipeForm({
 
   const updateInstruction = (id: string, text: string) => {
     setInstructions(
-      instructions.map((inst) => (inst.id === id ? { ...inst, text } : inst))
+      instructions.map((inst) =>
+        inst.id === id
+          ? { ...inst, text, timers: reconcileStepTimers(inst.text, text, inst.timers) }
+          : inst
+      )
+    );
+  };
+
+  const editingStep = timerEditor ? instructions.find((inst) => inst.id === timerEditor.stepId) : undefined;
+  const editingTimer =
+    editingStep && timerEditor?.index != null ? editingStep.timers[timerEditor.index] : undefined;
+
+  const saveTimer = (draft: TimerDraft) => {
+    if (!timerEditor) return;
+    setInstructions(
+      instructions.map((inst) => {
+        if (inst.id !== timerEditor.stepId) return inst;
+        if (timerEditor.index === null) return { ...inst, timers: [...inst.timers, draft] };
+        return {
+          ...inst,
+          timers: inst.timers.map((timer, index) =>
+            // An edited timer keeps its phrase so it stays attached to the text.
+            index === timerEditor.index ? { ...draft, ...(timer.text ? { text: timer.text } : {}) } : timer
+          ),
+        };
+      })
+    );
+    setTimerEditor(null);
+  };
+
+  const removeTimer = (stepId: string, timerIndex: number) => {
+    setInstructions(
+      instructions.map((inst) =>
+        inst.id === stepId ? { ...inst, timers: inst.timers.filter((_timer, index) => index !== timerIndex) } : inst
+      )
     );
   };
 
@@ -419,6 +499,9 @@ export function RecipeForm({
         description: description.trim() || undefined,
         ingredients: ingredients.map(({ id, ...rest }) => rest),
         instructions: instructions.map((inst) => inst.text.trim()),
+        timers: instructions.flatMap((inst, step) => inst.timers.map((timer) => ({ step, ...timer }))),
+        rating: rating ?? undefined,
+        notes: notes.trim() || undefined,
         prepTime: prepTime ? Number(prepTime) : undefined,
         cookTime: cookTime ? Number(cookTime) : undefined,
         servings: servings ? Number(servings) : undefined,
@@ -811,18 +894,47 @@ export function RecipeForm({
                 >
                   {index + 1}
                 </Box>
-                <TextField
-                  fullWidth
-                  multiline
-                  rows={2}
-                  value={instruction.text}
-                  inputRef={(input: HTMLTextAreaElement | null) => {
-                    if (input) instructionInputs.current.set(instruction.id, input);
-                    else instructionInputs.current.delete(instruction.id);
-                  }}
-                  onChange={(e) => updateInstruction(instruction.id, e.target.value)}
-                  placeholder={t('add.stepPlaceholder', { number: index + 1 })}
-                />
+                <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+                  <TextField
+                    fullWidth
+                    multiline
+                    rows={2}
+                    value={instruction.text}
+                    inputRef={(input: HTMLTextAreaElement | null) => {
+                      if (input) instructionInputs.current.set(instruction.id, input);
+                      else instructionInputs.current.delete(instruction.id);
+                    }}
+                    onChange={(e) => updateInstruction(instruction.id, e.target.value)}
+                    placeholder={t('add.stepPlaceholder', { number: index + 1 })}
+                  />
+                  <Box
+                    role="group"
+                    aria-label={t('timer.stepTimersAria', { number: index + 1 })}
+                    sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 1 }}
+                  >
+                    {instruction.timers.map((timer, timerIndex) => (
+                      <Chip
+                        key={`${timerIndex}-${timer.text ?? ''}-${timer.seconds}`}
+                        size="small"
+                        icon={<TimerOutlinedIcon />}
+                        label={timerChipLabel(timer)}
+                        variant="outlined"
+                        color="secondary"
+                        onClick={() => setTimerEditor({ stepId: instruction.id, index: timerIndex })}
+                        onDelete={() => removeTimer(instruction.id, timerIndex)}
+                        aria-label={t('timer.editAria', { duration: timerChipLabel(timer) })}
+                      />
+                    ))}
+                    <Button
+                      size="small"
+                      startIcon={<AlarmAddIcon />}
+                      onClick={() => setTimerEditor({ stepId: instruction.id, index: null })}
+                      aria-label={t('timer.addToStepAria', { number: index + 1 })}
+                    >
+                      {t('timer.add')}
+                    </Button>
+                  </Box>
+                </Box>
                 <IconButton
                   color="error"
                   onClick={() => removeInstruction(instruction.id)}
@@ -991,6 +1103,35 @@ export function RecipeForm({
           </Stack>
         </Grid>
 
+        {/* Personal rating and notes */}
+        <Grid item xs={12}>
+          <Typography variant="h6" gutterBottom>
+            {t('add.personal')}
+          </Typography>
+          <Stack spacing={2}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+              <Typography component="legend" variant="body2" color="text.secondary">
+                {t('add.rating')}
+              </Typography>
+              <Rating
+                name="recipe-rating"
+                value={rating}
+                onChange={(_event, value) => setRating(value)}
+              />
+            </Box>
+            <TextField
+              label={t('add.notes')}
+              placeholder={t('add.notesPlaceholder')}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              multiline
+              minRows={2}
+              fullWidth
+              inputProps={{ maxLength: 10000 }}
+            />
+          </Stack>
+        </Grid>
+
         {/* Submit Button */}
         <Grid item xs={12}>
           <Box sx={{ display: 'flex', gap: 2, justifyContent: 'flex-end', mt: 2 }}>
@@ -1003,6 +1144,14 @@ export function RecipeForm({
           </Box>
         </Grid>
       </Grid>
+      <TimerEditDialog
+        open={Boolean(editingStep)}
+        mode="define"
+        title={editingTimer ? t('timer.editTitle') : t('timer.addTitle')}
+        initial={editingTimer}
+        onClose={() => setTimerEditor(null)}
+        onSave={saveTimer}
+      />
     </form>
   );
 }

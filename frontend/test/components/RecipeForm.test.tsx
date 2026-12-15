@@ -128,7 +128,8 @@ describe('RecipeForm', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    expect(onSubmit).toHaveBeenCalledWith(initial);
+    // Steps without durations end up with an explicit, empty timer list.
+    expect(onSubmit).toHaveBeenCalledWith({ ...initial, timers: [] });
   });
 
   it('builds the payload from typed values, trimming text and dropping empty optionals', async () => {
@@ -152,6 +153,7 @@ describe('RecipeForm', () => {
       description: undefined,
       ingredients: [{ name: 'carrot', amount: 2, unit: 'pcs' }],
       instructions: ['Chop'],
+      timers: [],
       prepTime: undefined,
       cookTime: undefined,
       servings: 4,
@@ -542,5 +544,81 @@ describe('RecipeForm calories', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(screen.getAllByText(tr('calories.invalid')).length).toBeGreaterThan(0);
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+});
+describe('RecipeForm step timers', () => {
+  const step = (number: number) => screen.getByPlaceholderText(tr('add.stepPlaceholder', { number }));
+  const stepTimers = (number: number) => screen.getByRole('group', { name: tr('timer.stepTimersAria', { number }) });
+  const minutesField = (dialog: HTMLElement) =>
+    within(dialog).getByRole('spinbutton', { name: `${tr('timer.duration')}: ${tr('timer.minutes')}` });
+
+  it('detects durations while typing a step and submits them with the step index', async () => {
+    const { user, onSubmit } = renderForm({ title: 'Cake', ingredients: [], instructions: ['Mix.'] });
+    await user.click(screen.getByRole('button', { name: tr('add.addStep') }));
+    await user.type(step(2), 'Bake for 20–25 minutes, then cool for 1 hour.');
+
+    expect(within(stepTimers(2)).getByRole('button', { name: tr('timer.editAria', { duration: '20 min – 25 min' }) })).toBeInTheDocument();
+    expect(within(stepTimers(2)).getByRole('button', { name: tr('timer.editAria', { duration: '1 h' }) })).toBeInTheDocument();
+    expect(within(stepTimers(1)).queryAllByRole('button', { name: /^Edit timer/ })).toHaveLength(0);
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(submittedValues(onSubmit).timers).toEqual([
+      { step: 1, seconds: 1200, maxSeconds: 1500, text: '20–25 minutes' },
+      { step: 1, seconds: 3600, text: '1 hour' },
+    ]);
+  });
+
+  it('lets the user correct, remove and add timers by hand', async () => {
+    const { user, onSubmit } = renderForm({ title: 'Stew', ingredients: [], instructions: ['Simmer for 2 hours, then rest 10 minutes.', 'Serve.'] });
+
+    // Correct the detected duration and name it.
+    await user.click(within(stepTimers(1)).getByRole('button', { name: tr('timer.editAria', { duration: '2 h' }) }));
+    let dialog = screen.getByRole('dialog', { name: tr('timer.editTitle') });
+    await user.clear(within(dialog).getByRole('spinbutton', { name: `${tr('timer.duration')}: ${tr('timer.hours')}` }));
+    await user.type(minutesField(dialog), '90');
+    await user.type(within(dialog).getByRole('textbox', { name: tr('timer.label') }), 'Stew');
+    await user.click(within(dialog).getByRole('button', { name: tr('timer.save') }));
+
+    // Remove a detected one.
+    const rest = within(await screen.findByRole('group', { name: tr('timer.stepTimersAria', { number: 1 }) })).getByRole('button', { name: tr('timer.editAria', { duration: '10 min' }) });
+    await user.click(within(rest).getByTestId('CancelIcon'));
+
+    // Add one to a step without a duration in its text.
+    await user.click(await screen.findByRole('button', { name: tr('timer.addToStepAria', { number: 2 }) }));
+    dialog = screen.getByRole('dialog', { name: tr('timer.addTitle') });
+    await user.type(minutesField(dialog), '5');
+    await user.click(within(dialog).getByRole('button', { name: tr('timer.save') }));
+
+    // Saving a timer must not submit the recipe form around it.
+    expect(onSubmit).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(submittedValues(onSubmit).timers).toEqual([
+      { step: 0, seconds: 5400, label: 'Stew', text: '2 hours' },
+      { step: 1, seconds: 300 },
+    ]);
+
+  });
+
+  it('keeps saved timers instead of detecting them again', async () => {
+    const { user, onSubmit } = renderForm({
+      title: 'Bread',
+      ingredients: [],
+      instructions: ['Bake for 40 minutes.'],
+      timers: [],
+    });
+    expect(within(stepTimers(1)).queryAllByRole('button', { name: /^Edit timer/ })).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(submittedValues(onSubmit).timers).toEqual([]);
+  });
+
+  it('submits the rating and personal notes', async () => {
+    const { user, onSubmit } = renderForm({ title: 'Bread', ingredients: [], instructions: [], rating: 2, notes: 'Old note' });
+    fireEvent.click(screen.getByRole('radio', { name: '5 Stars' }));
+    const notes = screen.getByRole('textbox', { name: tr('add.notes') });
+    await user.clear(notes);
+    await user.type(notes, '  Use less salt  ');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(submittedValues(onSubmit)).toMatchObject({ rating: 5, notes: 'Use less salt' });
   });
 });
