@@ -26,7 +26,6 @@ import BoltIcon from '@mui/icons-material/BoltOutlined';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
-import EventAvailableIcon from '@mui/icons-material/EventAvailable';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSession } from 'next-auth/react';
@@ -62,13 +61,11 @@ import type { TranslationKey } from '../../i18n/translations';
 import { refreshRecipes } from '../../lib/recipeSync';
 import { useLocalUserId, useSignInRequired } from '../../lib/useLocalUser';
 import { isoDate, startOfWeek, addDays, weekDays } from '../../lib/week';
-import { googleCalendarEventUrl } from '../../lib/googleCalendarLink';
 
 type PlanEntry = {
   id: string;
   date: string;
   time?: string;
-  googleEventId?: string;
   /** Servings of the recipe planned for this meal; missing means one. */
   servings?: number;
   recipe: RecipeSummary;
@@ -255,21 +252,6 @@ export default function PlannerPage() {
     };
   }, [userId, online]);
 
-  /** Opens Google Calendar with one event per meal, pre-filled and unsaved. */
-  const openInGoogleCalendar = (entry: PlanEntry) => {
-    const url = googleCalendarEventUrl({
-      title: entry.recipe.title,
-      date: entry.date,
-      time: entry.time,
-      details: [
-        entry.recipe.description,
-        `${window.location.origin}/recipes/${encodeURIComponent(entry.recipe.id)}`,
-      ]
-        .filter(Boolean)
-        .join('\n\n'),
-    });
-    window.open(url, '_blank', 'noopener,noreferrer');
-  };
 
   /** Counts a planned recipe's calories with AI; the recipe itself is updated too. */
   const countCalories = async (entry: PlanEntry) => {
@@ -603,20 +585,7 @@ export default function PlannerPage() {
                                   </span>
                                 </Tooltip>
                               ) : null}
-                              <Tooltip title={t('planner.calendarAction')}>
-                                <span>
-                                  <IconButton
-                                    size="small"
-                                    aria-label={t('planner.calendarAria', {
-                                      title: entry.recipe.title,
-                                    })}
-                                    onClick={() => openInGoogleCalendar(entry)}
-                                    disabled={!online}
-                                  >
-                                    <EventAvailableIcon fontSize="small" />
-                                  </IconButton>
-                                </span>
-                              </Tooltip>
+
                               <IconButton
                                 size="small"
                                 aria-label={t('planner.removeAria', {

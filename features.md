@@ -271,10 +271,6 @@ implementation so the list is easy to keep up to date.
   strip of day chips that jumps to a day (dots mark days with meals), and today highlighted.
 - **Offline copy** — weeks you have opened are saved on the device (per user) and shown
   instantly, then refreshed; they stay readable without a connection.
-- **Add to Google Calendar** — every planned meal has a calendar button that opens Google Calendar
-  with a pre-filled event (title, date, 19:00 start by default, one hour long, a link back to the
-  recipe in the description). You save the event yourself, so the app never needs calendar
-  permissions (`frontend/src/lib/googleCalendarLink.ts`).
 - **Shopping list for a whole day** — every day with meals has a shopping-cart button that opens
   the same "add to shopping list" dialog with the ingredients of all that day's recipes combined:
   the same ingredient in the same unit is one line with the amounts added up (the shopping list's

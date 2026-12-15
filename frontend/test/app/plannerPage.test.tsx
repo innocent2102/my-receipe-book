@@ -157,18 +157,6 @@ describe('PlannerPage', () => {
     expect(screen.getByText('Soup')).toBeInTheDocument();
   });
 
-  it('opens a pre-filled Google Calendar event', async () => {
-    const open = vi.spyOn(window, 'open').mockReturnValue(null);
-    const { user } = setup();
-    await screen.findByText('Pancakes');
-    await user.click(screen.getByRole('button', { name: tr('planner.calendarAria', { title: 'Pancakes' }) }));
-    expect(open).toHaveBeenCalledWith(expect.any(String), '_blank', 'noopener,noreferrer');
-    const url = new URL(open.mock.calls[0][0] as string);
-    expect(url.hostname).toBe('calendar.google.com');
-    expect(url.searchParams.get('text')).toBe('Pancakes');
-    expect(url.searchParams.get('details')).toContain('Fluffy');
-    expect(url.searchParams.get('details')).toContain('/recipes/r1');
-  });
 
   it('adds a meal through the dialog and reloads the week', async () => {
     const { fetchMock, user } = setup((url, init) =>

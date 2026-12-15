@@ -42,7 +42,6 @@ flowchart LR
     Sites["Recipe websites"]
     OpenAI["OpenAI API"]
     Sentry["Sentry"]
-    GCal["Google Calendar<br/>(pre-filled link only)"]
 
     UI -- "fetch /api/... (same origin, session cookie)" --> Proxy
     UI -- "sign in" --> Auth
@@ -52,7 +51,6 @@ flowchart LR
     Import -- "safe fetch (http/s, no private IPs)" --> Sites
     AI --> OpenAI
     Log --> Sentry
-    UI -. "opens link" .-> GCal
 ```
 
 Key rules:
