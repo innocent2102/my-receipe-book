@@ -33,12 +33,21 @@ describe('ingredientNames', () => {
 });
 
 describe('RecipeCards', () => {
-  it('lays the cards out in equal columns and rows, each filling its cell', () => {
+  it('sizes cards to their content on phones, evens out each row in columns and shows three description lines', () => {
     renderWithProviders(<RecipeCards recipes={recipes} onOpen={vi.fn()} renderActions={() => null} />);
 
     const [card] = screen.getAllByRole('article');
-    expect(card.parentElement).toHaveStyle({ gridAutoRows: '1fr', alignItems: 'stretch' });
-    expect(card).toHaveStyle({ height: '100%' });
+    const grid = card.parentElement!;
+    expect(grid).not.toHaveStyle({ gridAutoRows: '1fr' });
+    // jsdom applies every media query, so check the generated rules per breakpoint instead.
+    const gridClass = [...grid.classList].find((name) => name.startsWith('css-'))!;
+    const css = [...document.querySelectorAll('style')].map((style) => style.textContent).join('');
+    const ruleAt = (minWidth: number, value: string) =>
+      new RegExp(`@media \\(min-width:${minWidth}px\\)\\{\\.${gridClass}\\{[^}]*align-items:${value}`);
+    expect(css).toMatch(ruleAt(0, 'start'));
+    expect(css).toMatch(ruleAt(600, 'stretch'));
+    expect(card).not.toHaveStyle({ height: '100%' });
+    expect(screen.getByText('Fluffy')).toHaveStyle({ WebkitLineClamp: '3' });
   });
 
   it('shows the full description in a tooltip on hover', async () => {

@@ -64,8 +64,10 @@ implementation so the list is easy to keep up to date.
 
 - **Recipe cards** in a responsive 1/2/3-column grid: recipes with a photo get a hero image with
   tag, time and servings chips laid over it; recipes without one get a tinted placeholder cover
-  of the same size with the same chips, so every card lines up. All cards share one width and
-  height, show the title and a short description (no ingredients) and round action buttons;
+  of the same size with the same chips, so every card lines up. All cards share one width; on phones each
+  is only as tall as its content, while in the multi-column layout the cards in a row share one
+  height. They show the title, a description of up to three lines (no
+  ingredients) and round action buttons;
   hovering the description shows it in full in a tooltip
   (`frontend/src/components/RecipeCards.tsx`, `frontend/src/app/recipes/page.tsx`).
 - **"New recipe" floating button** and an overflow (⋮) menu for link import, file import and

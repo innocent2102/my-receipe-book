@@ -103,10 +103,10 @@ export function RecipeCards({
       sx={{
         display: 'grid',
         gap: 2,
-        // minmax(0, 1fr) keeps long text from widening a column; equal auto rows give every tile the same height.
+        // minmax(0, 1fr) keeps long text from widening a column. In the single phone column each tile
+        // is only as tall as its content; side by side, tiles in a row share the height of the tallest.
         gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(3, minmax(0, 1fr))' },
-        gridAutoRows: '1fr',
-        alignItems: 'stretch',
+        alignItems: { xs: 'start', sm: 'stretch' },
       }}
     >
       {recipes.map((recipe) => (
@@ -187,7 +187,6 @@ function RecipeCard({
       sx={{
         display: 'flex',
         flexDirection: 'column',
-        height: '100%',
         position: 'relative',
         ...(selection?.selected
           ? { outline: 2, outlineStyle: 'solid', outlineColor: 'primary.main', outlineOffset: -2 }
@@ -292,7 +291,7 @@ function RecipeCard({
             </Typography>
             {recipe.description ? (
               <Tooltip title={recipe.description} placement="bottom-start" enterDelay={400}>
-                <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, ...clamp(2) }}>
+                <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, ...clamp(3) }}>
                   {recipe.description}
                 </Typography>
               </Tooltip>
