@@ -672,3 +672,76 @@ describe('RecipesPage', () => {
     });
   });
 });
+
+describe('RecipesPage calories', () => {
+  const calorieRecipes = [
+    { id: 'r1', title: 'Pancakes', tags: ['sweet'], calories: 450 },
+    { id: 'r2', title: 'Tomato soup', ingredients: [{ name: 'Tomato', amount: 4, unit: '' }] },
+  ];
+
+  function setupCalories(tracking: boolean, extra: Handler = () => undefined) {
+    signedIn();
+    const fetchMock = stubFetch((url, init) => {
+      const custom = extra(url, init);
+      if (custom) return custom;
+      if (url === '/api/user-settings') {
+        return jsonResponse({ success: true, data: { calorieTracking: tracking, dailyCalorieLimit: 2000 } });
+      }
+      if (url === '/api/ai-features') return jsonResponse({ success: true, data: { calorie_estimate: true } });
+      if (url === '/api/recipes' && !init.method) return jsonResponse({ success: true, data: calorieRecipes });
+      throw new Error(`Unexpected ${init.method ?? 'GET'} ${url}`);
+    });
+    renderWithProviders(<RecipesPage />);
+    return { fetchMock, user: userEvent.setup() };
+  }
+
+  it('shows the calories chip and counts missing calories with AI', async () => {
+    const { fetchMock, user } = setupCalories(true, (url) =>
+      url === '/api/recipes/calorie-estimate'
+        ? jsonResponse({
+            success: true,
+            data: {
+              caloriesPerServing: 180,
+              totalCalories: 720,
+              servings: 4,
+              recipe: { ...calorieRecipes[1], calories: 180 },
+            },
+          })
+        : undefined
+    );
+
+    expect(await screen.findByText(tr('calories.kcal', { count: 450 }))).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: tr('calories.countAria', { title: 'Pancakes' }) })).not.toBeInTheDocument();
+
+    await user.click(await screen.findByRole('button', { name: tr('calories.countAria', { title: 'Tomato soup' }) }));
+
+    expect(await screen.findByText(tr('calories.counted', { title: 'Tomato soup', count: 180 }))).toBeInTheDocument();
+    expect(fetchCalls(fetchMock, 'POST', '/api/recipes/calorie-estimate')[0].body).toEqual({ recipeId: 'r2' });
+    expect(screen.getByText(tr('calories.kcal', { count: 180 }))).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: tr('calories.countAria', { title: 'Tomato soup' }) })).not.toBeInTheDocument();
+    await waitFor(async () =>
+      expect((await getLocalRecipes('u1')).find((r) => r.id === 'r2')).toMatchObject({ calories: 180 })
+    );
+  });
+
+  it('explains why counting failed', async () => {
+    const { user } = setupCalories(true, (url) =>
+      url === '/api/recipes/calorie-estimate'
+        ? jsonResponse({ success: false, code: 'missing_ingredients', error: 'No ingredients' }, 400)
+        : undefined
+    );
+
+    await user.click(await screen.findByRole('button', { name: tr('calories.countAria', { title: 'Tomato soup' }) }));
+
+    expect(await screen.findByText(tr('calories.error.missing_ingredients'))).toBeInTheDocument();
+  });
+
+  it('shows no calories or AI counting when tracking is off', async () => {
+    const { fetchMock } = setupCalories(false);
+
+    await loadedTitle();
+    await waitFor(() => expect(fetchCalls(fetchMock, 'GET', '/api/user-settings')).toHaveLength(1));
+    expect(screen.queryByText(tr('calories.kcal', { count: 450 }))).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: tr('calories.countAria', { title: 'Tomato soup' }) })).not.toBeInTheDocument();
+  });
+});

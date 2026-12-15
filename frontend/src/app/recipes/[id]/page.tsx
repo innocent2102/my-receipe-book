@@ -39,6 +39,7 @@ import { useDisplaySystem } from '../../../lib/measurementPreference';
 import { useTranslation } from '../../../i18n/LanguageProvider';
 import { OfflineIndicator } from '../../../components/OfflineIndicator';
 import { useOnline } from '../../../lib/useOnline';
+import { useCalorieSettings } from '../../../lib/calories';
 import {
   getLocalRecipe,
   isLocalRecipeId,
@@ -83,6 +84,7 @@ export default function RecipeDetailPage() {
   const [imageOpen, setImageOpen] = useState(false);
   const [imageQueued, setImageQueued] = useState(false);
   const aiFeatures = useAiFeatures(status === 'authenticated' && online);
+  const { settings: calorieSettings } = useCalorieSettings();
 
   const callbackUrl = recipeId ? `/recipes/${encodeURIComponent(recipeId)}` : '/recipes';
 
@@ -308,6 +310,7 @@ export default function RecipeDetailPage() {
         ) : recipe ? (
           <RecipeView
             recipe={recipe}
+            showCalories={calorieSettings.calorieTracking}
             onAddImage={() => setImageOpen(true)}
             recipeHref={(id) => `/recipes/${encodeURIComponent(id)}`}
             actions={
@@ -339,6 +342,7 @@ export default function RecipeDetailPage() {
       </Container>
 
       <PlanRecipeDialog
+        calorieTracking={calorieSettings.calorieTracking}
         open={planOpen}
         recipe={recipe ?? undefined}
         defaultDate={isoDate(new Date())}

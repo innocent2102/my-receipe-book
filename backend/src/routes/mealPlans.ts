@@ -8,6 +8,11 @@ const router = Router();
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+export const MAX_PLAN_SERVINGS = 50;
+
+function isValidServings(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= MAX_PLAN_SERVINGS;
+}
 
 type MealPlanRow = {
   id: string;
@@ -15,6 +20,7 @@ type MealPlanRow = {
   recipe_id: string;
   date: string;
   time: string | null;
+  servings: number | null;
   created_at: string;
 };
 
@@ -78,6 +84,7 @@ function loadRange(db: Database, userId: string, from: string, to: string) {
         id: plan.id,
         date: plan.date,
         time: plan.time ?? undefined,
+        servings: plan.servings ?? 1,
         recipe,
       };
     })
@@ -103,7 +110,7 @@ router.get('/', (req, res) => {
   return res.json({ success: true, data: loadRange(db, userId, from, to) });
 });
 
-/** POST `{ recipeId, date, time? }` puts a recipe on a day. */
+/** POST `{ recipeId, date, time?, servings? }` puts a recipe on a day (one serving by default). */
 router.post('/', (req, res) => {
   if (!isDbAvailable()) {
     return res.status(503).json({ success: false, error: 'Database unavailable' });
@@ -125,6 +132,13 @@ router.post('/', (req, res) => {
   if (time && !TIME_PATTERN.test(time)) {
     return res.status(400).json({ success: false, error: 'Invalid time' });
   }
+  const servings = req.body?.servings ?? 1;
+  if (!isValidServings(servings)) {
+    return res.status(400).json({
+      success: false,
+      error: `Servings must be a whole number from 1 to ${MAX_PLAN_SERVINGS}`,
+    });
+  }
 
   const db = getDatabase() as Database;
   if (!findOwnedRecipeId(db, recipeId, userId)) {
@@ -133,9 +147,9 @@ router.post('/', (req, res) => {
 
   const id = generatePlanId();
   db.prepare(
-    `INSERT INTO meal_plans (id, user_id, recipe_id, date, time, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)`
-  ).run(id, userId, recipeId, date, time || null, new Date().toISOString());
+    `INSERT INTO meal_plans (id, user_id, recipe_id, date, time, servings, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  ).run(id, userId, recipeId, date, time || null, servings, new Date().toISOString());
 
   return res.status(201).json({ success: true, data: { id } });
 });

@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RecipeForm, type RecipeFormValues } from '@/components/RecipeForm';
-import { jsonResponse, renderWithProviders, tr } from '../utils/render';
+import { fetchCalls, jsonResponse, renderWithProviders, stubFetch, tr } from '../utils/render';
+import { signedIn } from '../utils/nextMocks';
 
 type FetchHandler = (url: string, init?: RequestInit) => Response | Promise<Response>;
 
@@ -463,5 +464,83 @@ describe('RecipeForm', () => {
       await user.click(screen.getByRole('button', { name: tr('add.imagePaste') }));
       expect(await screen.findByRole('alert')).toHaveTextContent(tr('add.imageError.clipboard_empty'));
     });
+  });
+});
+
+describe('RecipeForm calories', () => {
+  function stubCalories(tracking: boolean, estimate: () => Response = () => jsonResponse({ success: false }, 500)) {
+    signedIn();
+    const mock = stubFetch((url) => {
+      if (url === '/api/user-settings') {
+        return jsonResponse({ success: true, data: { calorieTracking: tracking, dailyCalorieLimit: 2000 } });
+      }
+      if (url === '/api/ai-features') return jsonResponse({ success: true, data: { calorie_estimate: true } });
+      if (url === '/api/recipes/calorie-estimate') return estimate();
+      return jsonResponse({ success: true, data: [] });
+    });
+    return mock;
+  }
+
+  const soup: RecipeFormValues = {
+    title: 'Soup',
+    servings: 2,
+    ingredients: [{ name: 'Lentils', amount: 200, unit: 'g' }],
+    instructions: [],
+    calories: 350,
+  };
+
+  it('hides calories for users who do not track them but keeps the saved value', async () => {
+    const mock = stubCalories(false);
+    const { user, onSubmit } = renderForm(soup);
+    await waitFor(() => expect(fetchCalls(mock, 'GET', '/api/user-settings')).toHaveLength(1));
+    expect(screen.queryByLabelText(tr('calories.label'))).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(submittedValues(onSubmit).calories).toBe(350);
+  });
+
+  it('counts the calories with AI and submits them', async () => {
+    const mock = stubCalories(true, () =>
+      jsonResponse({ success: true, data: { caloriesPerServing: 410, totalCalories: 820, servings: 2 } })
+    );
+    const { user, onSubmit } = renderForm({ ...soup, calories: undefined });
+    const field = await screen.findByLabelText(tr('calories.label'));
+    expect(field).toHaveValue('');
+
+    await user.click(await screen.findByRole('button', { name: new RegExp(tr('calories.count')) }));
+
+    await waitFor(() => expect(field).toHaveValue('410'));
+    expect(screen.getByText(tr('calories.estimated', { count: 410, total: 820, servings: 2 }))).toBeInTheDocument();
+    expect(fetchCalls(mock, 'POST', '/api/recipes/calorie-estimate')[0].body).toEqual({
+      title: 'Soup',
+      servings: 2,
+      ingredients: [{ name: 'Lentils', amount: 200, unit: 'g' }],
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(submittedValues(onSubmit).calories).toBe(410);
+  });
+
+  it('asks for ingredients before counting and explains AI errors', async () => {
+    stubCalories(true, () => jsonResponse({ success: false, code: 'ai_unavailable' }, 503));
+    const { user } = renderForm({ title: 'Soup', ingredients: [], instructions: [] });
+    const count = await screen.findByRole('button', { name: new RegExp(tr('calories.count')) });
+
+    await user.click(count);
+    expect(screen.getByText(tr('calories.error.missing_ingredients'))).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: tr('add.addIngredient') }));
+    await user.type(screen.getAllByRole('combobox', { name: tr('add.ingredientName') })[0], 'Rice');
+    await user.click(count);
+    expect(await screen.findByText(tr('calories.error.ai_unavailable'))).toBeInTheDocument();
+  });
+
+  it('rejects calories that are not a plausible whole number', async () => {
+    stubCalories(true);
+    const { user, onSubmit } = renderForm({ ...soup, calories: undefined });
+    await user.type(await screen.findByLabelText(tr('calories.label')), '12.5');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getAllByText(tr('calories.invalid')).length).toBeGreaterThan(0);
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 });

@@ -98,6 +98,7 @@ export default function EditRecipePage() {
         prepTime: recipe.prepTime,
         cookTime: recipe.cookTime,
         servings: recipe.servings,
+        calories: recipe.calories,
         tags: recipe.tags ?? [],
         videoUrl: recipe.videoUrl,
         imageUrl: recipe.imageUrl,

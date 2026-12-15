@@ -23,6 +23,7 @@ export type ExportRecipe = {
   prepTime?: number;
   cookTime?: number;
   servings?: number;
+  calories?: number;
   tags?: string[];
   videoUrl?: string;
   imageUrl?: string;
@@ -44,6 +45,7 @@ type SourceRecipe = {
   prepTime?: number;
   cookTime?: number;
   servings?: number;
+  calories?: number;
   tags?: string[];
   videoUrl?: string;
   imageUrl?: string;
@@ -71,6 +73,7 @@ export function toExportRecipe(recipe: SourceRecipe): ExportRecipe {
     ...(recipe.prepTime != null ? { prepTime: recipe.prepTime } : {}),
     ...(recipe.cookTime != null ? { cookTime: recipe.cookTime } : {}),
     ...(recipe.servings != null ? { servings: recipe.servings } : {}),
+    ...(recipe.calories != null ? { calories: recipe.calories } : {}),
     ...(recipe.tags && recipe.tags.length > 0 ? { tags: recipe.tags } : {}),
     ...(recipe.videoUrl ? { videoUrl: recipe.videoUrl } : {}),
     // Uploaded photos live behind a local id, which means nothing on another install;

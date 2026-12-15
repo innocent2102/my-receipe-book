@@ -17,7 +17,7 @@ import {
   Stack,
 } from '@mui/material';
 import { useEffect, useState } from 'react';
-import { flushQueue, queueAdditions } from '../lib/groceryOffline';
+import { flushQueue, mergeKey, queueAdditions } from '../lib/groceryOffline';
 import { useTranslation } from '../i18n/LanguageProvider';
 import { capitalize } from '../lib/text';
 
@@ -26,13 +26,19 @@ export type GroceryCandidate = {
   name: string;
   amount: number;
   unit: string;
+  /** Recipe the line comes from; unset when it combines several recipes. */
+  recipeId?: string;
+  /** Titles of the recipes the line was combined from. */
+  sources?: string[];
+};
+
+type CandidateRecipe = {
+  id: string;
+  ingredients?: { name?: string; amount?: number; unit?: string }[];
 };
 
 /** Named ingredients of a recipe, shaped for this dialog. */
-export const groceryCandidates = (recipe: {
-  id: string;
-  ingredients?: { name?: string; amount?: number; unit?: string }[];
-}): GroceryCandidate[] =>
+export const groceryCandidates = (recipe: CandidateRecipe): GroceryCandidate[] =>
   (recipe.ingredients ?? [])
     .map((ing, index) => ({
       id: `${recipe.id}-${index}`,
@@ -42,8 +48,39 @@ export const groceryCandidates = (recipe: {
     }))
     .filter((ing) => ing.name !== '');
 
+// avoids 0.1 + 0.2 = 0.30000000000000004 when amounts are added up
+const roundAmount = (amount: number) => Math.round(amount * 1000) / 1000;
+
+/**
+ * Ingredients of several recipes (e.g. a whole planned day) as one list: the same ingredient
+ * in the same unit becomes one line with the amounts added up, like on the shopping list.
+ */
+export const combinedGroceryCandidates = (
+  recipes: (CandidateRecipe & { title: string })[]
+): GroceryCandidate[] => {
+  const byKey = new Map<string, GroceryCandidate>();
+  for (const recipe of recipes) {
+    for (const candidate of groceryCandidates(recipe)) {
+      const key = mergeKey(candidate.name, candidate.unit);
+      const existing = byKey.get(key);
+      if (existing) {
+        existing.amount = roundAmount(existing.amount + candidate.amount);
+        if (existing.recipeId !== recipe.id) existing.recipeId = undefined;
+        if (!existing.sources?.includes(recipe.title)) {
+          existing.sources = [...(existing.sources ?? []), recipe.title];
+        }
+      } else {
+        byKey.set(key, { ...candidate, id: key, recipeId: recipe.id, sources: [recipe.title] });
+      }
+    }
+  }
+  return [...byKey.values()];
+};
+
 type Props = {
   open: boolean;
+  /** Overrides the default dialog title. */
+  title?: string;
   recipeId?: string;
   ingredients: GroceryCandidate[];
   onClose: () => void;
@@ -51,14 +88,17 @@ type Props = {
 };
 
 function describe(ingredient: GroceryCandidate) {
-  return [ingredient.amount || '', ingredient.unit]
+  const amount = [ingredient.amount || '', ingredient.unit]
     .map((part) => String(part).trim())
     .filter((part) => part !== '')
     .join(' ');
+  return [amount, ingredient.sources?.join(', ') ?? '']
+    .filter((part) => part !== '')
+    .join(' · ');
 }
 
 /** Lets the user pick which recipe ingredients land on the shopping list. */
-export function AddToGroceryDialog({ open, recipeId, ingredients, onClose, onAdded }: Props) {
+export function AddToGroceryDialog({ open, title, recipeId, ingredients, onClose, onAdded }: Props) {
   const { t } = useTranslation();
   const [selected, setSelected] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
@@ -89,7 +129,7 @@ export function AddToGroceryDialog({ open, recipeId, ingredients, onClose, onAdd
           name: ingredient.name,
           amount: ingredient.amount,
           unit: ingredient.unit,
-          recipeId,
+          recipeId: ingredient.recipeId ?? recipeId,
         }))
       );
       await flushQueue().catch(() => undefined);
@@ -104,7 +144,7 @@ export function AddToGroceryDialog({ open, recipeId, ingredients, onClose, onAdd
 
   return (
     <Dialog open={open} onClose={saving ? undefined : onClose} fullWidth maxWidth="xs">
-      <DialogTitle>{t('grocery.dialogTitle')}</DialogTitle>
+      <DialogTitle>{title ?? t('grocery.dialogTitle')}</DialogTitle>
       <DialogContent dividers>
         <DialogContentText sx={{ mb: 1 }}>{t('grocery.dialogBody')}</DialogContentText>
 

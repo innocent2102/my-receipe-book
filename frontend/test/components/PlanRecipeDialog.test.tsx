@@ -2,7 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PlanRecipeDialog } from '@/components/PlanRecipeDialog';
-import { jsonResponse, renderWithProviders, tr } from '../utils/render';
+import { fetchCalls, jsonResponse, renderWithProviders, stubFetch, tr } from '../utils/render';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -79,5 +79,73 @@ describe('PlanRecipeDialog', () => {
     const { user } = setup({ recipe: choices[0] }, new Response('oops', { status: 500 }));
     await user.click(submit());
     expect(await screen.findByText(tr('planner.saveError'))).toBeInTheDocument();
+  });
+});
+
+describe('PlanRecipeDialog servings', () => {
+  const counted = { id: 'r1', title: 'Pancakes', calories: 450 };
+
+  function setupServings(props: Partial<Parameters<typeof PlanRecipeDialog>[0]>, tracking = true) {
+    const fetchMock = stubFetch(() => jsonResponse({ success: true }, 201));
+    const onPlanned = vi.fn();
+    renderWithProviders(
+      <PlanRecipeDialog
+        open
+        calorieTracking={tracking}
+        defaultDate="2024-05-06"
+        onClose={vi.fn()}
+        onPlanned={onPlanned}
+        {...props}
+      />
+    );
+    return { fetchMock, onPlanned, user: userEvent.setup() };
+  }
+
+  it('starts at one serving and plans more for a recipe with counted calories', async () => {
+    const { fetchMock, onPlanned, user } = setupServings({ recipe: counted });
+
+    const more = await screen.findByRole('button', { name: tr('planner.servings.increase') });
+    const fewer = screen.getByRole('button', { name: tr('planner.servings.decrease') });
+    expect(screen.getByTestId('plan-servings')).toHaveTextContent('1');
+    expect(fewer).toBeDisabled();
+    expect(screen.getByText(tr('planner.servings.total', { count: 450 }))).toBeInTheDocument();
+
+    await user.click(more);
+    await user.click(more);
+    await user.click(fewer);
+    expect(screen.getByTestId('plan-servings')).toHaveTextContent('2');
+    expect(screen.getByText(tr('planner.servings.total', { count: 900 }))).toBeInTheDocument();
+
+    await user.click(submit());
+    await waitFor(() => expect(onPlanned).toHaveBeenCalledWith('Pancakes'));
+    expect(fetchCalls(fetchMock, 'POST', '/api/meal-plans')[0].body).toEqual({
+      recipeId: 'r1',
+      date: '2024-05-06',
+      servings: 2,
+    });
+  });
+
+  it('hides servings for recipes without calories', () => {
+    setupServings({ recipe: { id: 'r2', title: 'Salad' } });
+    expect(screen.queryByRole('button', { name: tr('planner.servings.increase') })).not.toBeInTheDocument();
+  });
+
+  it('hides servings when calorie tracking is turned off', () => {
+    setupServings({ recipe: counted }, false);
+    expect(screen.queryByRole('button', { name: tr('planner.servings.increase') })).not.toBeInTheDocument();
+  });
+
+  it('resets to one serving when another recipe is picked', async () => {
+    const { user } = setupServings({ choices: [counted, { id: 'r3', title: 'Soup', calories: 200 }] });
+
+    await user.click(screen.getByLabelText(tr('planner.recipeLabel')));
+    await user.click(await screen.findByRole('option', { name: 'Pancakes' }));
+    await user.click(await screen.findByRole('button', { name: tr('planner.servings.increase') }));
+    expect(screen.getByTestId('plan-servings')).toHaveTextContent('2');
+
+    await user.click(screen.getByLabelText(tr('planner.recipeLabel')));
+    await user.click(await screen.findByRole('option', { name: 'Soup' }));
+    expect(screen.getByTestId('plan-servings')).toHaveTextContent('1');
+    expect(screen.getByText(tr('planner.servings.total', { count: 200 }))).toBeInTheDocument();
   });
 });

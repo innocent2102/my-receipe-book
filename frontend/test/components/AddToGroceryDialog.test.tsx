@@ -1,7 +1,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AddToGroceryDialog, groceryCandidates } from '@/components/AddToGroceryDialog';
+import { AddToGroceryDialog, combinedGroceryCandidates, groceryCandidates } from '@/components/AddToGroceryDialog';
 import { readCachedItems, readQueue } from '@/lib/groceryOffline';
 import { jsonResponse, renderWithProviders, tr } from '../utils/render';
 
@@ -25,6 +25,44 @@ describe('groceryCandidates', () => {
       { id: 'r1-2', name: 'Salt', amount: 0, unit: '' },
     ]);
     expect(groceryCandidates({ id: 'r2' })).toEqual([]);
+  });
+});
+
+describe('combinedGroceryCandidates', () => {
+  const pancakes = {
+    id: 'r1',
+    title: 'Pancakes',
+    ingredients: [
+      { name: 'Flour', amount: 200, unit: 'g' },
+      { name: 'Milk', amount: 0.1, unit: 'l' },
+      { name: 'Eggs', amount: 2 },
+    ],
+  };
+  const omelette = {
+    id: 'r2',
+    title: 'Omelette',
+    ingredients: [
+      { name: ' eggs ', amount: 3 },
+      { name: 'Milk', amount: 0.2, unit: 'L' },
+      { name: 'Flour', amount: 1, unit: 'tbsp' },
+    ],
+  };
+
+  it('adds up the same ingredient in the same unit and names every recipe it comes from', () => {
+    const lines = combinedGroceryCandidates([pancakes, omelette]);
+
+    expect(lines.map(({ name, amount, unit, recipeId, sources }) => ({ name, amount, unit, recipeId, sources }))).toEqual([
+      { name: 'Flour', amount: 200, unit: 'g', recipeId: 'r1', sources: ['Pancakes'] },
+      { name: 'Milk', amount: 0.3, unit: 'l', recipeId: undefined, sources: ['Pancakes', 'Omelette'] },
+      { name: 'Eggs', amount: 5, unit: '', recipeId: undefined, sources: ['Pancakes', 'Omelette'] },
+      { name: 'Flour', amount: 1, unit: 'tbsp', recipeId: 'r2', sources: ['Omelette'] },
+    ]);
+    expect(new Set(lines.map((line) => line.id)).size).toBe(lines.length);
+  });
+
+  it('counts a recipe planned twice twice but lists it once', () => {
+    const [flour] = combinedGroceryCandidates([pancakes, pancakes]);
+    expect(flour).toMatchObject({ amount: 400, recipeId: 'r1', sources: ['Pancakes'] });
   });
 });
 
@@ -99,5 +137,38 @@ describe('AddToGroceryDialog', () => {
     await user.click(screen.getByRole('button', { name: tr('common.cancel') }));
     expect(onClose).toHaveBeenCalled();
     expect(onAdded).not.toHaveBeenCalled();
+  });
+
+  it('shows a custom title and the source recipes, and sends each line\'s own recipe', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({ success: true, data: { id: 'l', items: [] } }));
+    vi.stubGlobal('fetch', fetchImpl);
+    const onAdded = vi.fn();
+    renderWithProviders(
+      <AddToGroceryDialog
+        open
+        title="Shopping for Monday"
+        ingredients={combinedGroceryCandidates([
+          { id: 'r1', title: 'Pancakes', ingredients: [{ name: 'Eggs', amount: 2 }, { name: 'Flour', amount: 200, unit: 'g' }] },
+          { id: 'r2', title: 'Omelette', ingredients: [{ name: 'Eggs', amount: 3 }] },
+        ])}
+        onClose={vi.fn()}
+        onAdded={onAdded}
+      />
+    );
+
+    expect(screen.getByText('Shopping for Monday')).toBeInTheDocument();
+    expect(screen.getByText('5 · Pancakes, Omelette')).toBeInTheDocument();
+    expect(screen.getByText('200 g · Pancakes')).toBeInTheDocument();
+
+    await userEvent.setup().click(screen.getByRole('button', { name: tr('common.add') }));
+
+    await waitFor(() => expect(onAdded).toHaveBeenCalledWith(2));
+    const posted = fetchImpl.mock.calls
+      .filter(([, init]) => init?.method === 'POST')
+      .map(([, init]) => JSON.parse(init.body).items[0]);
+    expect(posted).toEqual([
+      { name: 'Eggs', amount: 5, unit: '' },
+      { name: 'Flour', amount: 200, unit: 'g', recipeId: 'r1' },
+    ]);
   });
 });

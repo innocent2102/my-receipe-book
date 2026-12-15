@@ -45,7 +45,7 @@ export async function GET(req: NextRequest) {
   return forward(userId, `?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
 }
 
-/** POST plans a recipe on a day: `{ recipeId, date, time? }`. */
+/** POST plans a recipe on a day: `{ recipeId, date, time?, servings? }`. */
 export async function POST(req: NextRequest) {
   const userId = await currentUserId();
   if (!userId) return unauthorized();

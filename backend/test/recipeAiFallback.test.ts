@@ -37,6 +37,7 @@ const aiRecipe = (fields: Partial<AiRecipe> = {}): AiRecipe => ({
   cookTimeMinutes: null,
   totalTimeMinutes: 30,
   servings: 4,
+  caloriesPerServing: 320,
   tags: ['soup', 'summer'],
   ...fields,
 });
@@ -115,6 +116,7 @@ describe('draftFromAiRecipe', () => {
       prepTime: undefined,
       cookTime: 30,
       servings: 4,
+      calories: 320,
       tags: ['soup', 'summer'],
       videoUrl: undefined,
       imageUrl: 'https://blog.example/img.jpg',

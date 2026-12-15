@@ -14,6 +14,7 @@ import RestaurantIcon from '@mui/icons-material/RestaurantOutlined';
 import RestaurantMenuIcon from '@mui/icons-material/RestaurantMenu';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import BoltIcon from '@mui/icons-material/BoltOutlined';
 import NextLink from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import { youTubeEmbedUrl } from '../lib/youtube';
@@ -41,6 +42,7 @@ export type RecipeViewData = {
   prepTime?: number;
   cookTime?: number;
   servings?: number;
+  calories?: number;
   tags?: string[];
   videoUrl?: string;
   sourceUrl?: string;
@@ -62,11 +64,14 @@ export function RecipeView({
   actions,
   onAddImage,
   recipeHref,
+  showCalories = false,
 }: {
   recipe: RecipeViewData;
   actions?: ReactNode;
   onAddImage?: () => void;
   recipeHref?: (id: string) => string;
+  /** Only for owners who track calories; everyone else never sees them. */
+  showCalories?: boolean;
 }) {
   const { locale, t, tPlural } = useTranslation();
   const [readyIngredients, setReadyIngredients] = useState<Set<number>>(new Set());
@@ -125,6 +130,9 @@ export function RecipeView({
       : null,
     recipe.servings != null && (!canScale || ingredients.length === 0)
       ? { key: 'servings', icon: <RestaurantIcon />, label: t('detail.stat.servings'), value: String(recipe.servings) }
+      : null,
+    showCalories && recipe.calories != null
+      ? { key: 'calories', icon: <BoltIcon />, label: t('detail.stat.calories'), value: t('calories.perServing', { count: recipe.calories }) }
       : null,
   ].filter((stat): stat is NonNullable<typeof stat> => stat !== null);
 

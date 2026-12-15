@@ -90,6 +90,10 @@ export async function initDatabase() {
     if (!recipeColumns.some((c) => c.name === 'served_with')) {
       db.exec(`ALTER TABLE recipes ADD COLUMN served_with TEXT`);
     }
+    // Calories (kcal) of one serving, typed by the user, imported or estimated by the AI.
+    if (!recipeColumns.some((c) => c.name === 'calories')) {
+      db.exec(`ALTER TABLE recipes ADD COLUMN calories INTEGER`);
+    }
 
     // Create ingredients table
     db.exec(`
@@ -272,6 +276,12 @@ export async function initDatabase() {
       CREATE INDEX IF NOT EXISTS idx_meal_plans_user_date ON meal_plans(user_id, date)
     `);
 
+    // How many servings of the recipe the meal is; NULL (older rows) means one.
+    const planColumns = db.prepare(`PRAGMA table_info(meal_plans)`).all() as { name: string }[];
+    if (!planColumns.some((c) => c.name === 'servings')) {
+      db.exec(`ALTER TABLE meal_plans ADD COLUMN servings INTEGER`);
+    }
+
     // App feedback: a star rating plus an optional comment, reviewed in the admin panel.
     db.exec(`
       CREATE TABLE IF NOT EXISTS feedback (
@@ -309,6 +319,16 @@ export async function initDatabase() {
 
     db.exec(`
       CREATE INDEX IF NOT EXISTS idx_import_reports_created_at ON import_reports(created_at)
+    `);
+
+    // Per-user preferences that follow the user across devices (e.g. calorie tracking).
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS user_settings (
+        user_id TEXT PRIMARY KEY,
+        calorie_tracking INTEGER NOT NULL DEFAULT 0,
+        daily_calorie_limit INTEGER,
+        updated_at TEXT NOT NULL
+      )
     `);
 
     seedTagsFromRecipes(db);

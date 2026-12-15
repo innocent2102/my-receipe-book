@@ -200,3 +200,41 @@ describe('RecipeThumbnail', () => {
     expect(container.querySelector('svg[data-testid="RestaurantIcon"]')).not.toBeNull();
   });
 });
+
+describe('RecipeCards calories chip', () => {
+  const withCalories: RecipeSummary[] = [
+    { id: 'c1', title: 'Porridge', tags: ['breakfast'], calories: 350 },
+    { id: 'c2', title: 'Toast', calories: 200 },
+  ];
+
+  it('shows calories as an information chip next to the tags, even without tags, that does not filter', () => {
+    const onTagClick = vi.fn();
+    const onOpen = vi.fn();
+    renderWithProviders(
+      <RecipeCards recipes={withCalories} onOpen={onOpen} renderActions={() => null} onTagClick={onTagClick} showCalories />
+    );
+
+    const chips = screen.getAllByTestId('recipe-calories-chip');
+    expect(chips.map((chip) => chip.textContent)).toEqual([
+      tr('calories.kcal', { count: 350 }),
+      tr('calories.kcal', { count: 200 }),
+    ]);
+    expect(screen.queryByRole('button', { name: tr('calories.kcal', { count: 350 }) })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: tr('recipes.tagFilter.showAria', { tag: 'Breakfast' }) })).toBeInTheDocument();
+
+    expect(chips[0]).toHaveStyle({ pointerEvents: 'none' });
+  });
+
+  it('hides the calories chip when calories are not shown or unknown', () => {
+    const { unmount } = renderWithProviders(
+      <RecipeCards recipes={withCalories} onOpen={vi.fn()} renderActions={() => null} />
+    );
+    expect(screen.queryByTestId('recipe-calories-chip')).not.toBeInTheDocument();
+    unmount();
+
+    renderWithProviders(
+      <RecipeCards recipes={[{ id: 'x', title: 'Mystery' }]} onOpen={vi.fn()} renderActions={() => null} showCalories />
+    );
+    expect(screen.queryByTestId('recipe-calories-chip')).not.toBeInTheDocument();
+  });
+});

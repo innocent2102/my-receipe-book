@@ -9,6 +9,7 @@ const aiProvider = vi.hoisted(() => ({
   options: [] as unknown[],
   extractRecipe: vi.fn(),
   findDishPages: vi.fn(),
+  estimateCalories: vi.fn(),
 }));
 vi.mock('../src/recipeAi/index.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/recipeAi/index.js')>()),
@@ -18,6 +19,7 @@ vi.mock('../src/recipeAi/index.js', async (importOriginal) => ({
       name: 'fake-ai',
       extractRecipe: aiProvider.extractRecipe,
       findDishPages: aiProvider.findDishPages,
+      estimateCalories: aiProvider.estimateCalories,
     };
   },
 }));
@@ -1143,6 +1145,160 @@ describe('POST /api/recipes/image-suggestions', () => {
     expect(limited.status).toBe(429);
     expect(limited.body.code).toBe('rate_limited');
     expect(aiProvider.findDishPages).toHaveBeenCalledTimes(5);
+  });
+});
+
+describe('recipe calories', () => {
+  it('stores whole kilocalories per serving and drops implausible values', async () => {
+    const created = await createRecipe(api, USER_A, { calories: '349.6' });
+    expect(created.calories).toBe(350);
+
+    const updated = await api
+      .put(`/api/recipes/${created.id}`)
+      .set(asUser(USER_A))
+      .send(recipeInput({ calories: 999_999 }));
+    expect(updated.body.data.calories).toBeUndefined();
+
+    await api.put(`/api/recipes/${created.id}`).set(asUser(USER_A)).send(recipeInput({ calories: 420 }));
+    const list = await api.get('/api/recipes').set(asUser(USER_A));
+    expect(list.body.data[0].calories).toBe(420);
+  });
+});
+
+describe('POST /api/recipes/calorie-estimate', () => {
+  const send = (user: string, body: Record<string, unknown>) =>
+    api.post('/api/recipes/calorie-estimate').set(asUser(user)).send(body);
+  const estimate = (totalCalories: number | null, servings: number | null = null) => ({
+    estimate: { totalCalories, servings },
+    model: 'test-model',
+    usage: { inputTokens: 100, outputTokens: 10 },
+  });
+
+  beforeEach(() => {
+    vi.stubEnv('OPENAI_API_KEY', 'sk-test');
+    aiProvider.estimateCalories.mockReset();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('estimates a draft per serving without saving anything', async () => {
+    aiProvider.estimateCalories.mockResolvedValueOnce(estimate(2000, 2));
+
+    const res = await send('cal-draft', {
+      title: ' Pancakes ',
+      servings: 4,
+      ingredients: [
+        { name: 'Flour', amount: 200, unit: 'g' },
+        { name: 'Salt', amount: 0, unit: '' },
+        { name: '  ', amount: 1, unit: 'g' },
+      ],
+    });
+
+    expect(res.status).toBe(200);
+    // The recipe's own servings win over the model's guess.
+    expect(res.body.data).toEqual({ caloriesPerServing: 500, totalCalories: 2000, servings: 4 });
+    expect(aiProvider.estimateCalories).toHaveBeenCalledWith({
+      title: 'Pancakes',
+      servings: 4,
+      ingredients: ['200 g Flour', 'Salt'],
+    });
+    expect(db().prepare('SELECT COUNT(*) AS n FROM recipes').get()).toEqual({ n: 0 });
+  });
+
+  it("uses the model's servings when the recipe states none", async () => {
+    aiProvider.estimateCalories.mockResolvedValueOnce(estimate(1500, 3));
+
+    const res = await send('cal-guess', { title: 'Soup', ingredients: [{ name: 'Water', amount: 1, unit: 'l' }] });
+
+    expect(res.body.data).toEqual({ caloriesPerServing: 500, totalCalories: 1500, servings: 3 });
+  });
+
+  it("stores the estimate on the user's saved recipe and logs the outcome", async () => {
+    const recipe = await createRecipe(api, USER_A);
+    aiProvider.estimateCalories.mockResolvedValueOnce(estimate(1200));
+    const info = vi.spyOn(logger, 'info');
+
+    const res = await send(USER_A, { recipeId: recipe.id });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ caloriesPerServing: 300, servings: 4, recipe: { id: recipe.id, calories: 300 } });
+    expect(loadRecipeDetail(db(), recipe.id)?.calories).toBe(300);
+    expect(info).toHaveBeenCalledWith(
+      'calorie_estimate.succeeded',
+      expect.objectContaining({ saved: true, ingredients: 2, caloriesPerServing: 300, model: 'test-model' })
+    );
+    info.mockRestore();
+  });
+
+  it('keeps the recipe in its place in the newest-first list', async () => {
+    const older = await createRecipe(api, USER_A, { title: 'Older' });
+    db().prepare('UPDATE recipes SET updated_at = ? WHERE id = ?').run('2020-01-01T00:00:00.000Z', older.id);
+    await createRecipe(api, USER_A, { title: 'Newer' });
+    aiProvider.estimateCalories.mockResolvedValueOnce(estimate(1200, 4));
+
+    const res = await send(USER_A, { recipeId: older.id });
+
+    expect(res.body.data.recipe.updatedAt).toBe('2020-01-01T00:00:00.000Z');
+    const list = await api.get('/api/recipes').set(asUser(USER_A));
+    expect(list.body.data.map((r: any) => r.title)).toEqual(['Newer', 'Older']);
+  });
+  it("does not touch another user's recipe", async () => {
+    const recipe = await createRecipe(api, USER_A);
+
+    const res = await send(USER_B, { recipeId: recipe.id });
+
+    expect(res.status).toBe(404);
+    expect(aiProvider.estimateCalories).not.toHaveBeenCalled();
+  });
+
+  it('requires ingredients', async () => {
+    const res = await send('cal-empty', { title: 'Soup', ingredients: [] });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('missing_ingredients');
+  });
+
+  it('answers 403 without the AI entitlement and 503 when no AI is configured', async () => {
+    const restore = setAiEntitlementPolicy((_user, feature) => feature !== 'calorie_estimate');
+    const denied = await send('cal-free', { recipeId: 'x' });
+    restore();
+    expect(denied.status).toBe(403);
+    expect(denied.body.code).toBe('ai_not_entitled');
+
+    vi.stubEnv('OPENAI_API_KEY', '');
+    const off = await send('cal-off', { title: 'Soup', ingredients: [{ name: 'Water', amount: 1, unit: 'l' }] });
+    expect(off.status).toBe(503);
+    expect(off.body.code).toBe('ai_unavailable');
+    expect(aiProvider.estimateCalories).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['no estimate', () => Promise.resolve(estimate(null)), 422, 'no_estimate'],
+    ['unreadable output', () => Promise.reject(new AiProviderError('invalid_output', 'bad')), 422, 'no_estimate'],
+    ['an outage', () => Promise.reject(new AiProviderError('timeout', 'slow')), 503, 'ai_unavailable'],
+  ])('reports %s', async (_label, result, status, code) => {
+    const recipe = await createRecipe(api, USER_A);
+    aiProvider.estimateCalories.mockImplementationOnce(result);
+
+    const res = await send(USER_A, { recipeId: recipe.id });
+
+    expect(res.status).toBe(status);
+    expect(res.body.code).toBe(code);
+    expect(loadRecipeDetail(db(), recipe.id)?.calories).toBeUndefined();
+  });
+
+  it('rate-limits each user to 10 estimates a minute', async () => {
+    aiProvider.estimateCalories.mockResolvedValue(estimate(800, 2));
+    const body = { title: 'Soup', ingredients: [{ name: 'Water', amount: 1, unit: 'l' }] };
+
+    for (let i = 0; i < 10; i += 1) {
+      expect((await send('cal-busy', body)).status).toBe(200);
+    }
+    const limited = await send('cal-busy', body);
+    expect(limited.status).toBe(429);
+    expect(limited.body.code).toBe('rate_limited');
   });
 });
 

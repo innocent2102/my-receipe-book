@@ -2,6 +2,8 @@ export { AiProviderError, type AiProviderErrorCode } from './errors.js';
 export { createOpenAiProvider, type OpenAiProviderOptions } from './openaiProvider.js';
 export type {
   AiImage,
+  CalorieEstimateRequest,
+  CalorieEstimateResult,
   DishSearchRequest,
   DishSearchResult,
   RecipeAiProvider,
@@ -9,6 +11,12 @@ export type {
   RecipeAiResult,
 } from './provider.js';
 export { AI_RECIPE_JSON_SCHEMA, parseAiRecipe, type AiRecipe } from './recipeSchema.js';
+export {
+  AI_CALORIE_JSON_SCHEMA,
+  MAX_RECIPE_CALORIES,
+  parseAiCalorieEstimate,
+  type AiCalorieEstimate,
+} from './calorieSchema.js';
 
 /** Cheapest current OpenAI model; override with OPENAI_MODEL. */
 export const DEFAULT_OPENAI_MODEL = 'gpt-6-luna';

@@ -71,8 +71,9 @@ const MICRODATA: Syntax = { prop: 'itemprop', scope: 'itemscope' };
 const RDFA: Syntax = { prop: 'property', scope: 'typeof' };
 
 // A property that is itself an item (HowToStep, ImageObject, VideoObject) is reduced to
-// its most useful nested value: step text first, then the media address.
-const NESTED_VALUE_PROPS = ['text', 'embedUrl', 'contentUrl', 'url'];
+// its most useful nested value: step text first, then the media address. Nutrition is
+// reduced to its calories.
+const NESTED_VALUE_PROPS = ['text', 'embedUrl', 'contentUrl', 'url', 'calories'];
 
 function nestedValue($: CheerioAPI, el: Element, syntax: Syntax): string {
   const children = $(el).find(`[${syntax.prop}]`);

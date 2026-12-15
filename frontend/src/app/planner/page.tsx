@@ -12,6 +12,7 @@ import {
   Container,
   Grid,
   IconButton,
+  LinearProgress,
   Paper,
   Snackbar,
   Stack,
@@ -20,6 +21,8 @@ import {
   alpha,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
+import AddShoppingCartIcon from '@mui/icons-material/AddShoppingCartOutlined';
+import BoltIcon from '@mui/icons-material/BoltOutlined';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
@@ -28,13 +31,34 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { PlanRecipeDialog } from '../../components/PlanRecipeDialog';
+import {
+  AddToGroceryDialog,
+  combinedGroceryCandidates,
+  groceryCandidates,
+} from '../../components/AddToGroceryDialog';
 import { RecipeThumbnail } from '../../components/RecipeThumbnail';
 import type { RecipeSummary } from '../../components/RecipeCards';
 import { OfflineIndicator } from '../../components/OfflineIndicator';
 import { AppHeader } from '../../components/AppHeader';
 import { useTranslation } from '../../i18n/LanguageProvider';
 import { isOnlineNow, useOnline } from '../../lib/useOnline';
-import { getLocalRecipes, isLocalRecipeId, readLocal, writeLocal } from '../../lib/localDb';
+import {
+  applyServerRecipe,
+  getLocalRecipes,
+  isLocalRecipeId,
+  readLocal,
+  writeLocal,
+  type LocalRecipe,
+} from '../../lib/localDb';
+import {
+  CalorieEstimateError,
+  dayCalories,
+  mealCalories,
+  requestCalorieEstimate,
+  useCalorieSettings,
+} from '../../lib/calories';
+import { useAiFeatures } from '../../lib/aiFeatures';
+import type { TranslationKey } from '../../i18n/translations';
 import { refreshRecipes } from '../../lib/recipeSync';
 import { useLocalUserId, useSignInRequired } from '../../lib/useLocalUser';
 import { isoDate, startOfWeek, addDays, weekDays } from '../../lib/week';
@@ -45,15 +69,52 @@ type PlanEntry = {
   date: string;
   time?: string;
   googleEventId?: string;
+  /** Servings of the recipe planned for this meal; missing means one. */
+  servings?: number;
   recipe: RecipeSummary;
 };
 
 const planCacheKey = (weekStart: string) => `planner.week.${weekStart}`;
 
+/** One day's calories against the user's daily limit, counting each meal's planned servings. */
+function DayCalories({ entries, limit }: { entries: PlanEntry[]; limit: number }) {
+  const { t } = useTranslation();
+  const { total, missing } = dayCalories(
+    entries.map((entry) => ({ calories: entry.recipe.calories, servings: entry.servings }))
+  );
+  const over = total > limit;
+  return (
+    <Box sx={{ mb: 1.5 }} data-testid="day-calories">
+      <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'baseline', gap: 1 }}>
+        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+          {t('planner.calories.total', { total, limit })}
+        </Typography>
+        <Typography variant="caption" color={over ? 'error' : 'text.secondary'}>
+          {over
+            ? t('planner.calories.over', { count: total - limit })
+            : t('planner.calories.left', { count: limit - total })}
+        </Typography>
+      </Stack>
+      <LinearProgress
+        variant="determinate"
+        color={over ? 'error' : 'primary'}
+        value={Math.min(100, (total / limit) * 100)}
+        aria-label={t('planner.calories.total', { total, limit })}
+        sx={{ mt: 0.5, height: 6, borderRadius: 3 }}
+      />
+      {missing > 0 ? (
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+          {t('planner.calories.missing', { count: missing })}
+        </Typography>
+      ) : null}
+    </Box>
+  );
+}
+
 export default function PlannerPage() {
   const router = useRouter();
   const { status } = useSession();
-  const { t, locale } = useTranslation();
+  const { t, tPlural, locale } = useTranslation();
   const online = useOnline();
   const signInRequired = useSignInRequired();
   const userId = useLocalUserId();
@@ -67,6 +128,12 @@ export default function PlannerPage() {
   const [dialogDate, setDialogDate] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [countingId, setCountingId] = useState<string | null>(null);
+  const [groceryDay, setGroceryDay] = useState<string | null>(null);
+  const [groceryAdded, setGroceryAdded] = useState<number | null>(null);
+  const { settings: calorieSettings } = useCalorieSettings();
+  const tracking = calorieSettings.calorieTracking;
+  const aiFeatures = useAiFeatures(tracking && status === 'authenticated' && online);
 
   const days = useMemo(() => weekDays(weekStart), [weekStart]);
   const weekEnd = days[days.length - 1];
@@ -84,6 +151,17 @@ export default function PlannerPage() {
     [locale]
   );
   const currentWeekStart = isoDate(startOfWeek(new Date()));
+
+  // Memoised: the dialog resets its selection whenever the ingredient list changes identity.
+  const groceryIngredients = useMemo(
+    () =>
+      groceryDay
+        ? combinedGroceryCandidates(
+            entries.filter((entry) => entry.date === groceryDay).map((entry) => entry.recipe)
+          )
+        : [],
+    [entries, groceryDay]
+  );
 
   useEffect(() => {
     if (signInRequired) {
@@ -191,6 +269,36 @@ export default function PlannerPage() {
         .join('\n\n'),
     });
     window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  /** Counts a planned recipe's calories with AI; the recipe itself is updated too. */
+  const countCalories = async (entry: PlanEntry) => {
+    setCountingId(entry.id);
+    setError(null);
+    try {
+      const estimate = await requestCalorieEstimate<LocalRecipe>({ recipeId: entry.recipe.id });
+      const next = entries.map((item) =>
+        item.recipe.id === entry.recipe.id
+          ? { ...item, recipe: { ...item.recipe, calories: estimate.caloriesPerServing } }
+          : item
+      );
+      setEntries(next);
+      setNotice(
+        t('calories.counted', {
+          title: entry.recipe.title,
+          count: estimate.caloriesPerServing,
+        })
+      );
+      if (userId) {
+        await writeLocal(userId, planCacheKey(weekStart), next);
+        if (estimate.recipe) await applyServerRecipe(userId, estimate.recipe);
+      }
+    } catch (e) {
+      const code = e instanceof CalorieEstimateError ? e.code : 'generic';
+      setError(t(`calories.error.${code}` as TranslationKey));
+    } finally {
+      setCountingId(null);
+    }
   };
 
   const handleRemove = async (entry: PlanEntry) => {
@@ -342,6 +450,12 @@ export default function PlannerPage() {
           </Alert>
         ) : null}
 
+        {tracking ? (
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
+            {t('planner.calories.note')}
+          </Typography>
+        ) : null}
+
         {status === 'loading' || loading ? (
           <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
             <CircularProgress />
@@ -377,7 +491,32 @@ export default function PlannerPage() {
                         {isToday ? (
                           <Chip size="small" color="primary" label={t('planner.today')} />
                         ) : null}
+                        {dayEntries.length > 0 ? (
+                          <Tooltip title={t('planner.groceryAction')}>
+                            <span>
+                              <IconButton
+                                size="small"
+                                aria-label={t('planner.groceryAria', {
+                                  day: dayLabel.format(new Date(`${day}T00:00:00`)),
+                                })}
+                                onClick={() => setGroceryDay(day)}
+                                disabled={
+                                  !dayEntries.some((entry) => groceryCandidates(entry.recipe).length > 0)
+                                }
+                              >
+                                <AddShoppingCartIcon fontSize="small" />
+                              </IconButton>
+                            </span>
+                          </Tooltip>
+                        ) : null}
                       </Stack>
+
+                      {tracking && dayEntries.length > 0 ? (
+                        <DayCalories
+                          entries={dayEntries}
+                          limit={calorieSettings.dailyCalorieLimit}
+                        />
+                      ) : null}
 
                       {dayEntries.length === 0 ? (
                         <Typography variant="body2" color="text.disabled" sx={{ py: 2, flex: 1 }}>
@@ -425,8 +564,45 @@ export default function PlannerPage() {
                                       {entry.time}
                                     </Typography>
                                   ) : null}
+                                  {tracking && entry.recipe.calories != null ? (
+                                    <Typography
+                                      variant="caption"
+                                      color="text.secondary"
+                                      sx={{ display: 'block' }}
+                                    >
+                                      {(entry.servings ?? 1) > 1
+                                        ? t('planner.calories.mealServings', {
+                                            count: mealCalories(entry.recipe.calories, entry.servings) ?? 0,
+                                            servings: entry.servings ?? 1,
+                                            perServing: entry.recipe.calories,
+                                          })
+                                        : t('calories.kcal', { count: entry.recipe.calories })}
+                                    </Typography>
+                                  ) : null}
                                 </Box>
                               </ButtonBase>
+                              {tracking &&
+                              entry.recipe.calories == null &&
+                              aiFeatures.calorie_estimate ? (
+                                <Tooltip title={t('calories.countRecipe')}>
+                                  <span>
+                                    <IconButton
+                                      size="small"
+                                      aria-label={t('calories.countAria', {
+                                        title: entry.recipe.title,
+                                      })}
+                                      onClick={() => void countCalories(entry)}
+                                      disabled={countingId !== null || !online}
+                                    >
+                                      {countingId === entry.id ? (
+                                        <CircularProgress size={18} />
+                                      ) : (
+                                        <BoltIcon fontSize="small" />
+                                      )}
+                                    </IconButton>
+                                  </span>
+                                </Tooltip>
+                              ) : null}
                               <Tooltip title={t('planner.calendarAction')}>
                                 <span>
                                   <IconButton
@@ -477,6 +653,7 @@ export default function PlannerPage() {
       </Container>
 
       <PlanRecipeDialog
+        calorieTracking={tracking}
         open={dialogDate !== null}
         choices={recipes}
         defaultDate={dialogDate ?? today}
@@ -486,6 +663,39 @@ export default function PlannerPage() {
           void loadWeek();
         }}
       />
+
+      <AddToGroceryDialog
+        open={groceryDay !== null}
+        title={
+          groceryDay
+            ? t('planner.groceryDialogTitle', {
+                day: dayLabel.format(new Date(`${groceryDay}T00:00:00`)),
+              })
+            : undefined
+        }
+        ingredients={groceryIngredients}
+        onClose={() => setGroceryDay(null)}
+        onAdded={(count) => setGroceryAdded(count)}
+      />
+
+      <Snackbar
+        open={groceryAdded !== null}
+        autoHideDuration={5000}
+        onClose={() => setGroceryAdded(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      >
+        <Alert
+          severity="success"
+          onClose={() => setGroceryAdded(null)}
+          action={
+            <Button color="inherit" size="small" onClick={() => router.push('/grocery')}>
+              {t('grocery.viewList')}
+            </Button>
+          }
+        >
+          {tPlural('grocery.added', groceryAdded ?? 0, { count: groceryAdded ?? 0 })}
+        </Alert>
+      </Snackbar>
 
       <Snackbar
         open={notice !== null}

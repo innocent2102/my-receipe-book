@@ -1,3 +1,4 @@
+import type { AiCalorieEstimate } from './calorieSchema.js';
 import type { AiRecipe } from './recipeSchema.js';
 
 /** An image sent to the model, e.g. a photo of a cookbook page. */
@@ -39,6 +40,22 @@ export type DishSearchResult = {
 };
 
 /**
+ * A recipe whose calories should be estimated; everything here comes from the user's
+ * recipe. Ingredients are lines such as "200 g flour".
+ */
+export type CalorieEstimateRequest = {
+  title: string;
+  servings?: number;
+  ingredients: string[];
+};
+
+export type CalorieEstimateResult = {
+  estimate: AiCalorieEstimate;
+  model: string;
+  usage?: { inputTokens: number; outputTokens: number };
+};
+
+/**
  * The only thing the import pipeline knows about AI. Switching vendors means adding
  * another implementation of this interface; nothing else changes.
  */
@@ -48,4 +65,6 @@ export type RecipeAiProvider = {
   extractRecipe(request: RecipeAiRequest): Promise<RecipeAiResult>;
   /** Searches the web for pages that show a photo of the dish. */
   findDishPages(request: DishSearchRequest): Promise<DishSearchResult>;
+  /** Estimates the calories of a recipe from its ingredients. */
+  estimateCalories(request: CalorieEstimateRequest): Promise<CalorieEstimateResult>;
 };

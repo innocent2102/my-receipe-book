@@ -14,6 +14,7 @@ import aiFeaturesRouter from './routes/aiFeatures.js';
 import feedbackRouter from './routes/feedback.js';
 import importReportsRouter from './routes/importReports.js';
 import adminRouter from './routes/admin.js';
+import userSettingsRouter from './routes/userSettings.js';
 
 export function createApp() {
   const app = express();
@@ -44,6 +45,7 @@ export function createApp() {
   app.use('/api/feedback', feedbackRouter);
   app.use('/api/import-reports', importReportsRouter);
   app.use('/api/admin', adminRouter);
+  app.use('/api/user-settings', userSettingsRouter);
 
   // Reports to Sentry through reportError, so Sentry's own handler is not needed.
   app.use(errorMiddleware);

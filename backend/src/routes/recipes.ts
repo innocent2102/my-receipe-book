@@ -16,6 +16,7 @@ import {
 import {
   createOpenAiProvider,
   recipeAiConfigFromEnv,
+  AiProviderError,
   type AiImage,
   type RecipeAiProvider,
 } from '../recipeAi/index.js';
@@ -61,6 +62,7 @@ export type RecipeRow = {
   source_url: string | null;
   image_url: string | null;
   served_with?: string | null;
+  calories?: number | null;
   user_id: string | null;
   created_at: string;
   updated_at: string;
@@ -99,6 +101,7 @@ export type RecipeInput = {
   prepTime?: unknown;
   cookTime?: unknown;
   servings?: unknown;
+  calories?: unknown;
   tags?: unknown;
   videoUrl?: unknown;
   sourceUrl?: unknown;
@@ -245,6 +248,8 @@ type NormalizedRecipe = {
   prepTime: number | null;
   cookTime: number | null;
   servings: number | null;
+  /** Kilocalories of one serving. */
+  calories: number | null;
   tags: string | null;
   /** The same tags before JSON encoding, used to feed the autocomplete catalog. */
   tagList: string[];
@@ -322,6 +327,16 @@ function toOptionalNumber(value: unknown): number | null {  if (typeof value ===
   return null;
 }
 
+export const MAX_SERVING_CALORIES = 20_000;
+
+/** Kilocalories of one serving: a whole, positive and plausible number, otherwise null. */
+export function normalizeCalories(value: unknown): number | null {
+  const parsed = toOptionalNumber(value);
+  if (parsed === null) return null;
+  const rounded = Math.round(parsed);
+  return rounded > 0 && rounded <= MAX_SERVING_CALORIES ? rounded : null;
+}
+
 /** Validates/normalizes an untrusted recipe payload (create or import). */
 function normalizeRecipeInput(raw: RecipeInput): NormalizedRecipe | null {
   const title = typeof raw?.title === 'string' ? raw.title.trim() : '';
@@ -357,6 +372,7 @@ function normalizeRecipeInput(raw: RecipeInput): NormalizedRecipe | null {
     prepTime: toOptionalNumber(raw.prepTime),
     cookTime: toOptionalNumber(raw.cookTime),
     servings: toOptionalNumber(raw.servings),
+    calories: normalizeCalories(raw.calories),
     tags: tags.length > 0 ? JSON.stringify(tags) : null,
     tagList: tags,
     videoUrl: normalizeVideoUrl(raw.videoUrl),
@@ -371,8 +387,8 @@ function normalizeRecipeInput(raw: RecipeInput): NormalizedRecipe | null {
 function recipeInsertStatements(db: Database) {
   return {
     recipe: db.prepare(`
-      INSERT INTO recipes (id, title, description, prep_time, cook_time, servings, tags, video_url, source_url, image_url, served_with, user_id, created_at, updated_at)
-      VALUES (@id, @title, @description, @prep_time, @cook_time, @servings, @tags, @video_url, @source_url, @image_url, @served_with, @user_id, @created_at, @updated_at)
+      INSERT INTO recipes (id, title, description, prep_time, cook_time, servings, calories, tags, video_url, source_url, image_url, served_with, user_id, created_at, updated_at)
+      VALUES (@id, @title, @description, @prep_time, @cook_time, @servings, @calories, @tags, @video_url, @source_url, @image_url, @served_with, @user_id, @created_at, @updated_at)
     `),
     ingredient: db.prepare(`
       INSERT INTO ingredients (id, recipe_id, name, amount, unit, position)
@@ -417,6 +433,7 @@ function insertRecipe(
     prep_time: recipe.prepTime,
     cook_time: recipe.cookTime,
     servings: recipe.servings,
+    calories: recipe.calories,
     tags: recipe.tags,
     video_url: recipe.videoUrl,
     source_url: recipe.sourceUrl,
@@ -460,6 +477,7 @@ function updateRecipe(
          prep_time = @prep_time,
          cook_time = @cook_time,
          servings = @servings,
+         calories = @calories,
          tags = @tags,
          video_url = @video_url,
          source_url = @source_url,
@@ -475,6 +493,7 @@ function updateRecipe(
     prep_time: recipe.prepTime,
     cook_time: recipe.cookTime,
     servings: recipe.servings,
+    calories: recipe.calories,
     tags: recipe.tags,
     video_url: recipe.videoUrl,
     source_url: recipe.sourceUrl,
@@ -532,6 +551,7 @@ export function loadRecipeDetail(db: Database, recipeId: string) {
     prepTime: row.prep_time ?? undefined,
     cookTime: row.cook_time ?? undefined,
     servings: row.servings ?? undefined,
+    calories: row.calories ?? undefined,
     tags: parseTags(row.tags),
     videoUrl: row.video_url ?? undefined,
     sourceUrl: row.source_url ?? undefined,
@@ -629,6 +649,7 @@ export function toRecipeSummaries(db: Database, recipes: RecipeRow[]) {
       prepTime: r.prep_time ?? undefined,
       cookTime: r.cook_time ?? undefined,
       servings: r.servings ?? undefined,
+      calories: r.calories ?? undefined,
       tags: parseTags(r.tags),
       videoUrl: r.video_url ?? undefined,
       sourceUrl: r.source_url ?? undefined,
@@ -714,6 +735,9 @@ const PHOTO_IMPORT_LIMIT = 5;
 /** A photo search is a paid web search plus several third-party page fetches. */
 const imageSearchHits = new Map<string, number[]>();
 const IMAGE_SEARCH_LIMIT = 5;
+/** Each calorie estimate is a small paid model call. */
+const calorieEstimateHits = new Map<string, number[]>();
+const CALORIE_ESTIMATE_LIMIT = 10;
 
 function hostOfUrl(url: string): string | undefined {
   try {
@@ -904,6 +928,145 @@ router.post('/image-suggestions', async (req, res) => {
     return res
       .status(500)
       .json({ success: false, error: 'Failed to search for photos', code: 'unknown' });
+  }
+});
+
+const MAX_ESTIMATE_INGREDIENTS = 100;
+const MAX_ESTIMATE_LINE = 200;
+
+/** "200 g flour" - the line the model reads for one ingredient. */
+function ingredientLine(ingredient: { name: string; amount: number; unit: string }): string {
+  const amount = ingredient.amount > 0 ? String(ingredient.amount) : '';
+  return [amount, ingredient.unit, ingredient.name]
+    .filter(Boolean)
+    .join(' ')
+    .slice(0, MAX_ESTIMATE_LINE);
+}
+
+/**
+ * AI feature `calorie_estimate`: estimates the kilocalories of one serving from the
+ * ingredients. With `{ recipeId }` the user's saved recipe is estimated and the result is
+ * stored on it; with a draft (`{ title, servings, ingredients }`, e.g. from the recipe
+ * form) only the estimate is returned and nothing is saved.
+ */
+router.post('/calorie-estimate', async (req, res) => {
+  const userId = requireRecipeUser(req, res);
+  if (!userId) return;
+
+  if (!canUseAiFeature(userId, 'calorie_estimate')) {
+    return res.status(403).json({
+      success: false,
+      error: 'Counting calories with AI is not included in your plan',
+      code: 'ai_not_entitled',
+    });
+  }
+
+  const db = getDatabase();
+  const recipeId = typeof req.body?.recipeId === 'string' ? req.body.recipeId.trim() : '';
+  let savedId: string | null = null;
+  let recipe: NormalizedRecipe | null;
+  if (recipeId) {
+    savedId = findOwnedRecipeId(db, recipeId, userId);
+    const detail = savedId ? loadRecipeDetail(db, savedId) : null;
+    if (!detail) {
+      return res.status(404).json({ success: false, error: 'Recipe not found', code: 'not_found' });
+    }
+    recipe = normalizeRecipeInput(detail);
+  } else {
+    recipe = normalizeRecipeInput(req.body ?? {});
+  }
+
+  const ingredients = (recipe?.ingredients ?? [])
+    .slice(0, MAX_ESTIMATE_INGREDIENTS)
+    .map(ingredientLine);
+  if (!recipe || ingredients.length === 0) {
+    return res.status(400).json({
+      success: false,
+      error: 'Add the ingredients first so the calories can be counted',
+      code: 'missing_ingredients',
+    });
+  }
+
+  const provider = recipeAi().provider;
+  if (!provider) {
+    return res.status(503).json({
+      success: false,
+      error: 'Counting calories is not available right now. Please try again later.',
+      code: 'ai_unavailable',
+    });
+  }
+
+  if (!withinLimit(calorieEstimateHits, userId, CALORIE_ESTIMATE_LIMIT)) {
+    logger.warn('calorie_estimate.rate_limited', { saved: Boolean(savedId) });
+    return res.status(429).json({
+      success: false,
+      error: 'Too many calorie counts in a short time. Try again in a minute.',
+      code: 'rate_limited',
+    });
+  }
+
+  const context = {
+    saved: Boolean(savedId),
+    ingredients: ingredients.length,
+    provider: provider.name,
+  };
+  try {
+    const statedServings =
+      recipe.servings && recipe.servings > 0 ? Math.round(recipe.servings) : undefined;
+    const { estimate, model, usage } = await provider.estimateCalories({
+      title: recipe.title.slice(0, MAX_SEARCH_TITLE),
+      servings: statedServings,
+      ingredients,
+    });
+    const servings = statedServings ?? estimate.servings ?? 1;
+    const caloriesPerServing =
+      estimate.totalCalories === null ? null : normalizeCalories(estimate.totalCalories / servings);
+    if (caloriesPerServing === null) {
+      logger.warn('calorie_estimate.no_estimate', { ...context, model, usage, estimate });
+      return res.status(422).json({
+        success: false,
+        error: 'The calories of this recipe could not be estimated',
+        code: 'no_estimate',
+      });
+    }
+
+    if (savedId) {
+      // Filling in calories is not an edit, so updated_at stays: the recipe keeps its place in
+      // the newest-first list instead of jumping to the top.
+      db.prepare('UPDATE recipes SET calories = ? WHERE id = ?').run(caloriesPerServing, savedId);
+    }
+    logger.info('calorie_estimate.succeeded', {
+      ...context,
+      model,
+      usage,
+      caloriesPerServing,
+      servings,
+    });
+    return res.json({
+      success: true,
+      data: {
+        caloriesPerServing,
+        totalCalories: estimate.totalCalories,
+        servings,
+        recipe: savedId ? loadRecipeDetail(db, savedId) : undefined,
+      },
+    });
+  } catch (e) {
+    if (e instanceof AiProviderError) {
+      logger.warn('calorie_estimate.failed', { ...context, code: e.code, details: e.details });
+      const unreadable = e.code === 'invalid_output' || e.code === 'refused';
+      return res.status(unreadable ? 422 : 503).json({
+        success: false,
+        error: unreadable
+          ? 'The calories of this recipe could not be estimated'
+          : 'Counting calories is not available right now. Please try again later.',
+        code: unreadable ? 'no_estimate' : 'ai_unavailable',
+      });
+    }
+    reportError(e, 'calorie_estimate.failed', { ...context, code: 'unknown' });
+    return res
+      .status(500)
+      .json({ success: false, error: 'Failed to count the calories', code: 'unknown' });
   }
 });
 

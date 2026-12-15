@@ -241,4 +241,14 @@ describe('RecipeView', () => {
     expect(screen.getAllByText(tr('detail.minutes', { minutes: 5 }))).toHaveLength(2);
     expect(screen.queryByText(tr('detail.stat.prep'))).toBeNull();
   });
+
+  it('shows the calories per serving only when asked to', () => {
+    const recipe = { id: 'x', title: 'Soup', calories: 420 };
+    const { rerender } = renderWithProviders(<RecipeView recipe={recipe} />);
+    expect(screen.queryByText(tr('detail.stat.calories'))).toBeNull();
+
+    rerender(<RecipeView recipe={recipe} showCalories />);
+    expect(screen.getByText(tr('detail.stat.calories'))).toBeInTheDocument();
+    expect(screen.getByText(tr('calories.perServing', { count: 420 }))).toBeInTheDocument();
+  });
 });

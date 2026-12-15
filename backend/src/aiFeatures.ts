@@ -13,6 +13,8 @@ export const AI_FEATURES = {
   photo_import: 'AI reads a photo of a printed recipe and turns it into a recipe draft',
   /** A recipe without a picture gets photo suggestions the AI finds on the web. */
   image_search: 'AI searches the web for existing photos of a dish for a recipe without a picture',
+  /** The calories of a serving are estimated by the AI from the recipe's ingredients. */
+  calorie_estimate: 'AI estimates the calories of a serving from the ingredients of a recipe',
 } as const;
 
 export type AiFeature = keyof typeof AI_FEATURES;

@@ -18,6 +18,8 @@ export type AiRecipe = {
   cookTimeMinutes: number | null;
   totalTimeMinutes: number | null;
   servings: number | null;
+  /** Calories (kcal) of one serving, only when the content states them. */
+  caloriesPerServing: number | null;
   tags: string[];
 };
 
@@ -38,6 +40,7 @@ export const AI_RECIPE_JSON_SCHEMA = {
     'cookTimeMinutes',
     'totalTimeMinutes',
     'servings',
+    'caloriesPerServing',
     'tags',
   ],
   properties: {
@@ -62,6 +65,10 @@ export const AI_RECIPE_JSON_SCHEMA = {
     cookTimeMinutes: nullable('integer', 'Cooking or baking time in minutes when stated.'),
     totalTimeMinutes: nullable('integer', 'Total time in minutes when only a total is stated.'),
     servings: nullable('integer', 'Number of servings or portions when stated.'),
+    caloriesPerServing: nullable(
+      'integer',
+      'Kilocalories (kcal) of one serving, only when the content states them; never estimate.'
+    ),
     tags: {
       type: 'array',
       description: 'Up to 8 categories, cuisines or keywords named in the content.',
@@ -74,6 +81,7 @@ const MAX_LIST = 100;
 const MAX_TAGS = 8;
 const MAX_MINUTES = 7 * 24 * 60;
 const MAX_SERVINGS = 1000;
+const MAX_SERVING_CALORIES = 20_000;
 
 function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
@@ -126,6 +134,7 @@ export function parseAiRecipe(raw: unknown): AiRecipe {
     cookTimeMinutes: wholeNumber(node.cookTimeMinutes, MAX_MINUTES),
     totalTimeMinutes: wholeNumber(node.totalTimeMinutes, MAX_MINUTES),
     servings: wholeNumber(node.servings, MAX_SERVINGS),
+    caloriesPerServing: wholeNumber(node.caloriesPerServing, MAX_SERVING_CALORIES),
     tags: lines(node.tags, MAX_TAGS),
   };
 }

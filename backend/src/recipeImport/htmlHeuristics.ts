@@ -67,12 +67,27 @@ function readServings(text: string): number | undefined {
   return servings > 0 && servings <= 100 ? servings : undefined;
 }
 
+/**
+ * Only an explicit "per serving" calorie figure counts; a bare number of kcal on a page
+ * could just as well be the whole dish or an unrelated article.
+ */
+function readCalories(text: string): number | undefined {
+  const match =
+    text.match(/(\d{2,5})\s*kcal\s*(?:\/|per|na)\s*(?:1\s*)?(?:porcj\w*|serving|portion)/i) ??
+    text.match(/(?:per serving|na porcj\w*|1 porcja)\s*[:\-–]?\s*(\d{2,5})\s*kcal/i);
+  if (!match) return undefined;
+
+  const calories = Number(match[1]);
+  return calories > 0 && calories <= 20000 ? calories : undefined;
+}
+
 export type HeuristicRecipe = {
   title: string;
   description: string;
   ingredientLines: string[];
   instructions: string[];
   servings?: number;
+  calories?: number;
   imageUrl?: string;
 };
 
@@ -94,6 +109,7 @@ export function extractRecipeFromMarkup(html: string): HeuristicRecipe | null {
     ingredientLines,
     instructions: bestLines($, INSTRUCTION_SELECTOR, MAX_LINE_LENGTH * 4),
     servings: readServings($('body').text()),
+    calories: readCalories($('body').text()),
     imageUrl: metaContent($, ['og:image', 'twitter:image']) || undefined,
   };
 }

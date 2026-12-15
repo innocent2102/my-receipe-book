@@ -13,6 +13,8 @@ export type RecipeDraft = {
   prepTime?: number;
   cookTime?: number;
   servings?: number;
+  /** Kilocalories of one serving, when the source states them. */
+  calories?: number;
   tags?: string[];
   videoUrl?: string;
   imageUrl?: string;
@@ -114,6 +116,36 @@ function parseServings(value: unknown): number | undefined {
     if (match) {
       const servings = Number(match[0]);
       if (servings > 0 && servings <= 1000) return servings;
+    }
+  }
+  return undefined;
+}
+
+const MAX_SERVING_CALORIES = 20_000;
+const KJ_PER_KCAL = 4.184;
+
+/**
+ * "240 kcal" / "240 calories" / "1004 kJ" / 240 -> kilocalories of one serving. Values
+ * in kilojoules are converted; anything implausible is dropped.
+ */
+export function parseCalories(value: unknown): number | undefined {
+  for (const entry of asArray(value)) {
+    const text = toText(entry).replace(/(\d)[\s.](?=\d{3}\b)/g, '$1').replace(',', '.');
+    const match = text.match(/(\d+(?:\.\d+)?)\s*(kj|kilojoules?)?/i);
+    if (!match) continue;
+    const amount = Number(match[1]) / (match[2] ? KJ_PER_KCAL : 1);
+    const kcal = Math.round(amount);
+    if (kcal > 0 && kcal <= MAX_SERVING_CALORIES) return kcal;
+  }
+  return undefined;
+}
+
+/** Schema.org NutritionInformation: { calories: "240 kcal" }, possibly as an array. */
+function nutritionCalories(value: unknown): number | undefined {
+  for (const entry of asArray(value)) {
+    if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+      const calories = parseCalories((entry as Record<string, unknown>).calories);
+      if (calories !== undefined) return calories;
     }
   }
   return undefined;
@@ -277,6 +309,7 @@ function buildDraft(parts: {
   cookTime?: number;
   totalTime?: number;
   servings?: number;
+  calories?: number;
   tags: string[];
   videoUrl?: string;
   imageUrl?: string;
@@ -305,6 +338,7 @@ function buildDraft(parts: {
       // Only a total time was published: record it as cook time so the totals still add up.
       cookTime: parts.cookTime ?? (parts.prepTime === undefined ? parts.totalTime : undefined),
       servings: parts.servings,
+      calories: parts.calories,
       tags: parts.tags.length > 0 ? parts.tags : undefined,
       videoUrl: parts.videoUrl,
       imageUrl: parts.imageUrl,
@@ -339,6 +373,7 @@ function draftFromJsonLd(blocks: unknown[], sourceUrl: string): TierResult {
     cookTime: isoDurationToMinutes(node.cookTime),
     totalTime: isoDurationToMinutes(node.totalTime),
     servings: parseServings(node.recipeYield),
+    calories: nutritionCalories(node.nutrition),
     tags: collectTags([
       ...asArray(node.recipeCategory),
       ...asArray(node.recipeCuisine),
@@ -386,6 +421,7 @@ function draftFromMicrodata(html: string, sourceUrl: string): TierResult {
     cookTime: isoDurationToMinutes(first('cookTime')),
     totalTime: isoDurationToMinutes(first('totalTime')),
     servings: parseServings(props.recipeYield),
+    calories: parseCalories(props.nutrition ?? props.calories),
     tags: collectTags([
       ...(props.recipeCategory ?? []),
       ...(props.recipeCuisine ?? []),
@@ -408,6 +444,7 @@ function draftFromMarkup(html: string, sourceUrl: string): TierResult {
     ingredientLines: found.ingredientLines,
     instructions: found.instructions.slice(0, MAX_INSTRUCTIONS),
     servings: found.servings,
+    calories: found.calories,
     tags: [],
     imageUrl: parseImageUrl(found.imageUrl, sourceUrl),
     sourceUrl,
@@ -543,6 +580,7 @@ export function draftFromAiRecipe(
     cookTime: recipe.cookTimeMinutes ?? undefined,
     totalTime: recipe.totalTimeMinutes ?? undefined,
     servings: recipe.servings ?? undefined,
+    calories: recipe.caloriesPerServing ?? undefined,
     tags: collectTags(recipe.tags),
     imageUrl,
     sourceUrl,

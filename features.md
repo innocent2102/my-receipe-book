@@ -132,7 +132,8 @@ implementation so the list is easy to keep up to date.
   steps as done. This is a cooking aid only, kept in the page state and reset when you open
   another recipe; it also works on shared links.
 - **Add a recipe** — title, description, prep/cook time, servings, ingredients, step-by-step
-  instructions, tags and an optional video link (`frontend/src/app/recipes/add/page.tsx`).
+  instructions, tags, an optional video link and - with calorie tracking on - calories per
+  serving (`frontend/src/app/recipes/add/page.tsx`).
   "Add ingredient" puts the new row at the top of the list and focuses its name field, and
   "Add step" focuses the new step at the end, so you can type right away (`RecipeForm`
   `addIngredient`/`addInstruction`).
@@ -262,6 +263,9 @@ implementation so the list is easy to keep up to date.
   intend to cook (`backend/src/routes/mealPlans.ts`, `frontend/src/app/planner/page.tsx`).
 - **Add a recipe to a day** from the planner itself (pick any recipe) or straight from a recipe
   row in the list, with an optional time (`frontend/src/components/PlanRecipeDialog.tsx`).
+- **Servings per meal** — when calorie tracking is on and the recipe has its calories counted, the
+  "Add to meal plan" dialog shows a servings stepper (default 1, up to 50) with the meal's kcal
+  total. It is stored as `meal_plans.servings` (`NULL` on older rows means one serving).
 - **Move or remove** an entry; the same recipe can appear on as many days as you like.
 - **Week navigation** — previous / next week in a week card with a "this week" shortcut, a
   strip of day chips that jumps to a day (dots mark days with meals), and today highlighted.
@@ -271,6 +275,50 @@ implementation so the list is easy to keep up to date.
   with a pre-filled event (title, date, 19:00 start by default, one hour long, a link back to the
   recipe in the description). You save the event yourself, so the app never needs calendar
   permissions (`frontend/src/lib/googleCalendarLink.ts`).
+- **Shopping list for a whole day** — every day with meals has a shopping-cart button that opens
+  the same "add to shopping list" dialog with the ingredients of all that day's recipes combined:
+  the same ingredient in the same unit is one line with the amounts added up (the shopping list's
+  own merge key), and each line names the recipes it comes from. Amounts are the recipes' own —
+  not scaled by planned servings. A line from one recipe keeps its `recipeId`; a combined one has
+  none (`combinedGroceryCandidates` in `frontend/src/components/AddToGroceryDialog.tsx`).
+- **Daily calories** — when calorie tracking is on, every day card shows the day's total against
+  the daily limit with a progress bar ("X kcal left" / "X kcal over the limit"), each meal's kcal
+  and how many meals have no calories yet; each meal counts its planned servings (one unless more
+  were picked, shown as "900 kcal (2 × 450)"). Meals without
+  calories get a "Count calories" (AI) button that counts and saves the recipe's calories in
+  place (`DayCalories` in `frontend/src/app/planner/page.tsx`). See "Calories".
+
+## Calories
+
+Calorie tracking is **on by default** for users who never changed it; users who do not care
+about calories can turn it off and then never see them anywhere (stored values are kept, only
+hidden). Until the device knows the user's setting, calories stay hidden so they never flash up
+for users who turned them off.
+
+- **Settings → Calories** — a "Track calories" switch and a daily limit (500–10000 kcal,
+  default 2000), saved per user on the server (`backend/src/routes/userSettings.ts`, table
+  `user_settings`) and cached on the device (`useCalorieSettings` in `frontend/src/lib/calories.ts`,
+  `frontend/src/components/CalorieSettingsSection.tsx`). Changing them needs a connection.
+- **Calories per serving on a recipe** — `recipes.calories` (whole kcal, 1–20000, `normalizeCalories`
+  in `backend/src/routes/recipes.ts`). With tracking on, the recipe form has a "Calories per
+  serving" field and the recipe page shows a Calories stat (`RecipeForm`, `RecipeView` with
+  `showCalories`; never on public share links). The edit page uses the same form, so the field and
+  its "Count with AI" button are there too.
+- **Calories on recipe cards** — with tracking on, each card in the recipe list shows a kcal chip in
+  the tag row, styled like the tags but not clickable: it does not filter the list and a tap opens the
+  recipe (`showCalories` on `RecipeCards` in `frontend/src/components/RecipeCards.tsx`).
+- **Count calories with AI** — the form's "Count with AI" button, the recipe list's per-card
+  button (only on recipes without calories; `countCalories` in `frontend/src/app/recipes/page.tsx`)
+  and the planner's per-meal button call `POST /api/recipes/calorie-estimate` (AI feature `calorie_estimate`, 10 per minute).
+  The model estimates the whole recipe's kcal from the ingredients and the result is divided by
+  the servings (`estimateCalories` in `backend/src/recipeAi/openaiProvider.ts`,
+  `backend/src/recipeAi/calorieSchema.ts`). With `{ recipeId }` the saved recipe is updated (its `updated_at` stays, so it keeps its place in the list);
+  with a draft from the form nothing is saved. Outcomes are logged as
+  `calorie_estimate.succeeded/no_estimate/failed/rate_limited`.
+- **Imported calories** — URL imports read schema.org `nutrition.calories` from JSON-LD and
+  microdata (kJ converted to kcal) and explicit "kcal per serving" text in the page markup; the
+  AI fallback and photo import return `caloriesPerServing` (`backend/src/recipeImport/extract.ts`,
+  `backend/src/recipeImport/htmlHeuristics.ts`). Calories are included in the JSON export/import.
 
 ## Sharing
 
@@ -406,8 +454,9 @@ AI features are flagged so they can later be sold as a subscription/payment add-
 
 - **Registry** — `AI_FEATURES` in `backend/src/aiFeatures.ts` lists every feature that calls an
   AI model: `url_import_fallback` (AI reads pages without usable recipe data),
-  `url_import_retry` ("Import again with AI"), `photo_import` (recipe from a photo) and
-  `image_search` (find an existing photo for a recipe without one). New AI
+  `url_import_retry` ("Import again with AI"), `photo_import` (recipe from a photo),
+  `image_search` (find an existing photo for a recipe without one) and `calorie_estimate`
+  (count a recipe's calories per serving). New AI
   code must add an entry there (and to `AI_FEATURE_IDS` in `frontend/src/lib/aiFeatures.ts`).
 - **Entitlement gate** — `canUseAiFeature(userId, feature)` is checked before the model is
   called; the policy currently allows every signed-in user and is the single place to plug in
@@ -422,7 +471,7 @@ AI features are flagged so they can later be sold as a subscription/payment add-
 - **AI badge** — `AiBadge` (`frontend/src/components/AiBadge.tsx`) marks AI actions: "Import
   again with AI" in the import dialog, "Import from a link" in the recipes menu (when the
   AI fallback is available), "Recipe from a photo" (menu item and dialog title) and "Find
-  photos" in the add-photo dialog.
+  photos" in the add-photo dialog, and the "Count with AI" calorie buttons (recipe form, recipe list and planner).
 
 ## Offline support (PWA)
 
@@ -489,7 +538,7 @@ AI features are flagged so they can later be sold as a subscription/payment add-
   Shopping list and Settings on desktop, and a bottom tab bar on phones
   (`frontend/src/components/AppHeader.tsx`).
 - **Settings page** at `/settings` — choose light, dark or system theme, switch the language,
-  see your account and sign out, and open the Features page (`frontend/src/app/settings/page.tsx`).
+  turn calorie tracking on or off and set the daily limit, see your account and sign out, and open the Features page (`frontend/src/app/settings/page.tsx`).
   The login and share pages keep compact language and theme toggles in their header.
 - **Material UI** components with responsive layouts, loading spinners, inline error alerts and
   accessible labels on icon buttons.
@@ -514,6 +563,9 @@ All backend routes require the proxy headers and operate on the current user onl
 | POST | `/api/recipes/from-url` | Build a recipe draft from a website link (AI fallback when configured; body `{ url, forceAi? }` - `forceAi` re-reads the page with AI; response `meta: { method, aiUsed, aiAvailable }`) |
 | POST | `/api/recipes/from-photo` | AI reads a recipe from a photo (raw JPEG/PNG/WebP/GIF body, max 10 MB, 5 per minute) and returns a draft; nothing is saved |
 | POST | `/api/recipes/image-suggestions` | Existing photos of a dish from its source page and an AI web search (body `{ title, description?, ingredients?, sourceUrl? }`, 5 per minute); returns `candidates: [{ imageUrl, pageUrl, pageTitle?, origin }]` and `meta: { aiUsed }`; nothing is saved |
+| POST | `/api/recipes/calorie-estimate` | AI calories per serving (AI feature `calorie_estimate`, 10 per minute); body `{ recipeId }` (saves the result and returns the updated `recipe`) or a draft `{ title, servings?, ingredients }` (nothing saved); returns `{ caloriesPerServing, totalCalories, servings }`; error codes `ai_not_entitled`, `missing_ingredients`, `no_estimate`, `rate_limited`, `ai_unavailable` |
+| GET | `/api/user-settings` | The user's preferences `{ calorieTracking, dailyCalorieLimit }` (defaults `true` / `2000`) |
+| PUT | `/api/user-settings` | Change any of `calorieTracking` (boolean) and `dailyCalorieLimit` (whole number 500–10000) |
 | GET | `/api/ingredients` | Known ingredient names, optional `q` filter; `locale` (`pl`/`en`) merges in the starter ingredients for that language |
 | POST | `/api/ingredients` | Remember a new ingredient name (optional `locale` for the returned list) |
 | DELETE | `/api/ingredients` | Forget an ingredient name, or hide a starter one (optional `locale`) |
@@ -528,8 +580,8 @@ All backend routes require the proxy headers and operate on the current user onl
 | PATCH | `/api/grocery/items/:id` | Check / uncheck an item |
 | DELETE | `/api/grocery/items/:id` | Remove an item |
 | DELETE | `/api/grocery/checked` | Clear all checked items |
-| GET | `/api/meal-plans` | Meal plan entries in a `from`/`to` date range |
-| POST | `/api/meal-plans` | Put a recipe on a day |
+| GET | `/api/meal-plans` | Meal plan entries in a `from`/`to` date range, each with its `servings` (1 by default) |
+| POST | `/api/meal-plans` | Put a recipe on a day: `{ recipeId, date, time?, servings? }` (`servings` a whole number 1–50, default 1) |
 | PUT | `/api/meal-plans/:id` | Move an entry to another day or time |
 | DELETE | `/api/meal-plans/:id` | Remove an entry from the plan |
 | POST | `/api/share` | Publish a recipe and return its link token |
@@ -539,7 +591,7 @@ All backend routes require the proxy headers and operate on the current user onl
 | POST | `/api/share/view/:token/import` | Save a shared recipe to your own book |
 | POST | `/api/images` | Upload a recipe photo (raw image bytes) |
 | GET | `/api/images/:id` | Read an uploaded photo (no sign-in required) |
-| GET | `/api/ai-features` | Which AI features the user can use now (`{ url_import_fallback, url_import_retry, photo_import, image_search }`) |
+| GET | `/api/ai-features` | Which AI features the user can use now (`{ url_import_fallback, url_import_retry, photo_import, image_search, calorie_estimate }`) |
 | POST | `/api/feedback` | Send feedback about the app `{ rating: 1-5, comment?, page?, userAgent? }` |
 | GET | `/api/admin/me` | Whether the current user is an admin (`{ isAdmin }`) |
 | GET | `/api/admin/feedback` | Every user's feedback, newest first, with a rating summary (admins only, 403 otherwise) |

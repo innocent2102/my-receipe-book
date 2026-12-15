@@ -26,8 +26,25 @@ describe('POST /api/meal-plans', () => {
     expect(res.body.data).toEqual({ id: expect.any(String) });
 
     expect((await range('2026-03-02', '2026-03-02')).body.data).toEqual([
-      { id: res.body.data.id, date: '2026-03-02', time: '18:30', recipe },
+      { id: res.body.data.id, date: '2026-03-02', time: '18:30', servings: 1, recipe },
     ]);
+  });
+
+  it('stores how many servings the meal is', async () => {
+    await addEntry({ recipeId: recipe.id, date: '2026-03-02', servings: 3 });
+    expect((await range('2026-03-02', '2026-03-02')).body.data[0].servings).toBe(3);
+  });
+
+  it('treats entries saved before servings existed as one serving', async () => {
+    const res = await addEntry({ recipeId: recipe.id, date: '2026-03-02', servings: 2 });
+    db().prepare('UPDATE meal_plans SET servings = NULL WHERE id = ?').run(res.body.data.id);
+    expect((await range('2026-03-02', '2026-03-02')).body.data[0].servings).toBe(1);
+  });
+
+  it.each([0, 51, 1.5, '2'])('rejects %j servings', async (servings) => {
+    const res = await addEntry({ recipeId: recipe.id, date: '2026-03-02', servings });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('Servings must be a whole number from 1 to 50');
   });
 
   it.each([

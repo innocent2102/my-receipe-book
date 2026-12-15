@@ -214,6 +214,20 @@ describe('extractRecipeDraft - JSON-LD', () => {
     });
   });
 
+  describe('calories', () => {
+    it.each([
+      [{ '@type': 'NutritionInformation', calories: '240 kcal' }, 240],
+      [{ calories: '1 004 kJ' }, 240],
+      [{ calories: 312.4 }, 312],
+      [[{ servingSize: '1' }, { calories: '180 calories' }], 180],
+      [{ calories: '0 kcal' }, undefined],
+      [{ calories: 'lots' }, undefined],
+      ['240 kcal', undefined],
+    ])('nutrition %j -> %j', (nutrition, calories) => {
+      expect(draftOf({ nutrition })?.calories).toBe(calories);
+    });
+  });
+
   describe('tags', () => {
     it('collects category, cuisine and keywords from strings, comma lists and objects', () => {
       const draft = draftOf({
@@ -343,6 +357,19 @@ describe('extractRecipeDraft - microdata', () => {
     });
   });
 
+  it('reads the calories of a nested NutritionInformation', () => {
+    const page = html(`
+      <div itemscope itemtype="https://schema.org/Recipe">
+        <span itemprop="name">Soup</span>
+        <span itemprop="recipeIngredient">1 l water</span>
+        <div itemprop="nutrition" itemscope itemtype="NutritionInformation">
+          <span itemprop="fatContent">3 g</span>
+          <span itemprop="calories">150 kcal</span>
+        </div>
+      </div>`);
+    expect(extractRecipeDraft(page, SOURCE)?.calories).toBe(150);
+  });
+
   it('uses each of several recipeInstructions items as steps', () => {
     const page = html(`
       <div itemscope itemtype="https://schema.org/Recipe">
@@ -411,6 +438,15 @@ describe('extractRecipeDraft - markup heuristics', () => {
       imageUrl: 'https://example.com/hero.jpg',
       sourceUrl: SOURCE,
     });
+  });
+
+  it.each([
+    ['<p>350 kcal / porcja</p>', 350],
+    ['<p>Per serving: 420 kcal</p>', 420],
+    ['<p>Cały sernik ma 3200 kcal</p>', undefined],
+  ])('reads calories per serving from %s', (text, calories) => {
+    const page = html('<h1>Sernik</h1><ul class="skladniki"><li>1 kg twarogu</li></ul>', text);
+    expect(extractRecipeDraft(page, SOURCE)?.calories).toBe(calories);
   });
 
   it('returns null when nothing on the page looks like a recipe', () => {
