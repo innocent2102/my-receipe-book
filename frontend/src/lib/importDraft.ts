@@ -64,3 +64,33 @@ export function takeImport(): { draft: ImportedRecipeDraft; info: ImportInfo | n
 export function takeImportDraft(): ImportedRecipeDraft | null {
   return takeImport()?.draft ?? null;
 }
+
+/**
+ * The recipe form's values after importing the recipe again: the new import replaces what
+ * came from the source, while what the user added personally — rating, notes, linked
+ * dishes and their own tags — stays. Imports carry no timers, so they are detected again
+ * from the new steps, and the old photo stays when the new import has none.
+ */
+export function applyReimport(current: RecipeFormValues, draft: ImportedRecipeDraft): RecipeFormValues {
+  const tags = [...(current.tags ?? [])];
+  for (const tag of draft.tags ?? []) {
+    if (!tags.some((existing) => existing.toLocaleLowerCase() === tag.toLocaleLowerCase())) tags.push(tag);
+  }
+  return {
+    title: draft.title.trim() || current.title,
+    description: draft.description,
+    ingredients: draft.ingredients ?? [],
+    instructions: draft.instructions ?? [],
+    prepTime: draft.prepTime,
+    cookTime: draft.cookTime,
+    servings: draft.servings,
+    calories: draft.calories,
+    timers: draft.timers,
+    tags,
+    videoUrl: draft.videoUrl ?? current.videoUrl,
+    imageUrl: draft.imageUrl ?? current.imageUrl,
+    rating: current.rating,
+    notes: current.notes,
+    servedWith: current.servedWith,
+  };
+}

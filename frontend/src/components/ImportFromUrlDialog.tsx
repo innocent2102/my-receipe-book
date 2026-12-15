@@ -25,6 +25,7 @@ import {
   describeMissingFields,
   readMissingFields,
   saveImportDraft,
+  type ImportInfo,
   type ImportedRecipeDraft,
   type MissingField,
 } from '../lib/importDraft';
@@ -38,6 +39,15 @@ type Props = {
   onClose: () => void;
   /** A link shared to the app; it is fetched as soon as the dialog opens. */
   initialUrl?: string;
+  /** Pre-fills the address without fetching it, e.g. the source of a recipe being edited. */
+  defaultUrl?: string;
+  /**
+   * Importing again while editing a recipe: the draft is handed back to replace the form's
+   * content instead of opening the add page.
+   */
+  onReplace?: (draft: ImportedRecipeDraft, info: ImportInfo) => void;
+  /** The recipe being edited, which is not reported as a duplicate of itself. */
+  recipeId?: string;
 };
 
 const ERROR_CODES = [
@@ -89,7 +99,7 @@ function errorKey(code: unknown): TranslationKey {
  * Reads a recipe published on another website and hands the result to the add page
  * as a draft, so nothing is stored until the user has reviewed it.
  */
-export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
+export function ImportFromUrlDialog({ open, onClose, initialUrl, defaultUrl, onReplace, recipeId }: Props) {
   const { t } = useTranslation();
   const router = useRouter();
   const [url, setUrl] = useState('');
@@ -170,7 +180,7 @@ export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
           video: meta.video,
           confirmCredits: meta.aiConfirmationRequired ? (meta.aiCredits ?? 1) : undefined,
           fromWebsite: meta.method === 'youtube-website',
-          duplicate: meta.duplicate,
+          duplicate: meta.duplicate?.id === recipeId ? undefined : meta.duplicate,
         });
         if (meta.aiConfirmationRequired) return;
       }
@@ -204,6 +214,9 @@ export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
       autoFetched.current = initialUrl;
       setUrl(initialUrl);
       void fetchDraft(initialUrl);
+    } else if (defaultUrl && autoFetched.current === null) {
+      autoFetched.current = '';
+      setUrl(defaultUrl);
     }
     // fetchDraft only reads stable setters and `t`; re-running on it would refetch.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -211,7 +224,14 @@ export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
 
   const continueToForm = () => {
     if (!draft) return;
-    saveImportDraft(draft, { method: 'url', aiUsed, ...(missing.length > 0 ? { missing } : {}) });
+    const info: ImportInfo = { method: 'url', aiUsed, ...(missing.length > 0 ? { missing } : {}) };
+    if (onReplace) {
+      onReplace(draft, info);
+      onClose();
+      reset();
+      return;
+    }
+    saveImportDraft(draft, info);
     onClose();
     reset();
     router.push('/recipes/add');
@@ -220,7 +240,7 @@ export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
   return (
     <Dialog open={open} onClose={close} fullWidth maxWidth="sm">
       <DialogTitle sx={{ pr: 6 }}>
-        {t('urlImport.title')}
+        {t(onReplace ? 'urlImport.reimportTitle' : 'urlImport.title')}
         <IconButton
           aria-label={t('common.close')}
           onClick={close}
@@ -247,7 +267,7 @@ export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
           </Alert>
         ) : null}
 
-        <DialogContentText sx={{ mb: 2 }}>{t('urlImport.body')}</DialogContentText>
+        <DialogContentText sx={{ mb: 2 }}>{t(onReplace ? 'urlImport.reimportBody' : 'urlImport.body')}</DialogContentText>
 
         <TextField
           autoFocus
@@ -371,7 +391,7 @@ export function ImportFromUrlDialog({ open, onClose, initialUrl }: Props) {
         </Button>
         {draft ? (
           <Button onClick={continueToForm} variant="contained" disabled={loading}>
-            {t('urlImport.continue')}
+            {t(onReplace ? 'urlImport.replace' : 'urlImport.continue')}
           </Button>
         ) : youTube?.confirmCredits != null ? null : (
           <Button onClick={() => void fetchDraft()} variant="contained" disabled={loading || !url.trim()}>

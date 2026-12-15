@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { saveImportDraft, takeImport, takeImportDraft, type ImportedRecipeDraft } from '@/lib/importDraft';
+import { applyReimport, saveImportDraft, takeImport, takeImportDraft, type ImportedRecipeDraft } from '@/lib/importDraft';
 
 const draft = {
   title: 'Imported',
@@ -60,5 +60,36 @@ describe('import draft storage', () => {
       throw new Error('denied');
     });
     expect(takeImportDraft()).toBeNull();
+  });
+});
+
+describe('applyReimport', () => {
+  const current = {
+    title: 'My pancakes',
+    ingredients: [{ name: 'flour', amount: 200, unit: 'g' }],
+    instructions: ['Mix'],
+    imageUrl: 'https://example.com/old.jpg',
+    videoUrl: 'https://www.youtube.com/watch?v=old',
+    servedWith: [{ recipeId: 'r2', title: 'Syrup' }],
+  };
+
+  it('keeps the current title when the import has none', () => {
+    const next = applyReimport(current, { title: '  ', ingredients: [], instructions: ['Fry'] });
+    expect(next.title).toBe('My pancakes');
+    expect(next.instructions).toEqual(['Fry']);
+    expect(next.ingredients).toEqual([]);
+    expect(next.servedWith).toEqual([{ recipeId: 'r2', title: 'Syrup' }]);
+  });
+
+  it('prefers the imported photo and video over the old ones', () => {
+    const next = applyReimport(current, {
+      title: 'Pancakes',
+      ingredients: [],
+      instructions: [],
+      imageUrl: 'https://example.com/new.jpg',
+      videoUrl: 'https://www.youtube.com/watch?v=new',
+    });
+    expect(next.imageUrl).toBe('https://example.com/new.jpg');
+    expect(next.videoUrl).toBe('https://www.youtube.com/watch?v=new');
   });
 });

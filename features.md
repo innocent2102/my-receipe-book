@@ -406,6 +406,16 @@ for users who turned them off.
   `frontend/src/components/ImportFromUrlDialog.tsx`). Three deterministic tiers are tried in
   order: schema.org JSON-LD, schema.org microdata or RDFa, then the page's own recipe markup
   (`backend/src/recipeImport/extract.ts`, `backend/src/recipeImport/microdata.ts`).
+- **Import again from the edit page** — the edit page (`frontend/src/app/recipes/[id]/edit/page.tsx`)
+  has an "Import again" button that opens `ImportFromUrlDialog` in replace mode (`onReplace`,
+  `defaultUrl`, `recipeId`): the recipe's `sourceUrl` is pre-filled but not fetched until the user
+  clicks Fetch. The draft replaces the form through `applyReimport()`
+  (`frontend/src/lib/importDraft.ts`): title (kept if the import has none), description,
+  ingredients, steps, times, servings, calories and timers (re-detected) come from the import;
+  tags are merged case-insensitively; the old photo/video stay when the import has none; rating,
+  notes and "serve with" are kept. The source link and name are updated, missing fields are
+  flagged, and nothing is stored until Save. A YouTube duplicate pointing at the recipe being
+  edited is not reported, and a failed re-import leaves the form untouched.
 - **Share to the app (Web Share Target)** — the manifest's `share_target`
   (`frontend/public/manifest.json`) registers the installed PWA in the system share sheet
   (Chrome/Edge/Samsung Internet on Android, Chrome/Edge on desktop; not iOS or Firefox).
