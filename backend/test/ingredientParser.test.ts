@@ -54,6 +54,20 @@ describe('parseIngredientLine', () => {
     });
   });
 
+  it('collapses doubled parentheses around notes', () => {
+    expect(parseIngredientLine('Green onions ((to garnish))')).toEqual({
+      name: 'Green onions (to garnish)',
+      amount: 0,
+      unit: '',
+    });
+    expect(parseIngredientLine('2 cups rice (( cooked ))')).toEqual({ name: 'rice (cooked)', amount: 2, unit: 'cup' });
+    expect(parseIngredientLine('1 onion (diced) (optional)')).toEqual({
+      name: 'onion (diced) (optional)',
+      amount: 1,
+      unit: '',
+    });
+  });
+
   it('strips list bullets and collapses whitespace', () => {
     expect(parseIngredientLine('•  2   eggs')).toEqual({ name: 'eggs', amount: 2, unit: '' });
     expect(parseIngredientLine('- 100 ml   cream')).toEqual({ name: 'cream', amount: 100, unit: 'ml' });

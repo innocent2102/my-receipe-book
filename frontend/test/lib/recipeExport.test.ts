@@ -47,6 +47,13 @@ describe('toExportRecipe', () => {
     });
   });
 
+  it('keeps where an imported recipe came from, and a source name only with its link', () => {
+    expect(
+      toExportRecipe({ title: 'Soup', sourceUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', sourceName: 'Chef' })
+    ).toMatchObject({ sourceUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', sourceName: 'Chef' });
+    expect(toExportRecipe({ title: 'Soup', sourceName: 'Chef' })).not.toHaveProperty('sourceName');
+  });
+
   it('omits empty optional fields, local image ids and fills missing ingredient values', () => {
     const result = toExportRecipe({
       title: 'Bare',
@@ -64,6 +71,16 @@ describe('toExportRecipe', () => {
 
   it('defaults missing ingredient and instruction lists to empty arrays', () => {
     expect(toExportRecipe({ title: 'x' })).toEqual({ title: 'x', ingredients: [], instructions: [] });
+  });
+
+  it('keeps step timers, including an explicitly empty list, and the rating and notes', () => {
+    const timers = [{ step: 1, seconds: 1200, maxSeconds: 1500, text: '20–25 minutes', label: 'Bake' }];
+    expect(toExportRecipe({ title: 'Cake', instructions: ['Mix', 'Bake'], timers, rating: 4, notes: 'Less sugar' })).toMatchObject({
+      timers,
+      rating: 4,
+      notes: 'Less sugar',
+    });
+    expect(toExportRecipe({ title: 'Cake', timers: [] })).toHaveProperty('timers', []);
   });
 
   it('exports recipe links by title and keeps web links with their name', () => {

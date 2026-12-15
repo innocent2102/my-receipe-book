@@ -39,6 +39,7 @@ export default function EditRecipePage() {
   const userId = useLocalUserId();
   const linkableRecipes = useLinkableRecipes(userId);
   const [initialValues, setInitialValues] = useState<RecipeFormValues | null>(null);
+  const [source, setSource] = useState<{ sourceUrl?: string; sourceName?: string }>({});
   const [loading, setLoading] = useState(true);
   // A key is translated when rendered, so a message raised before the language settles stays correct.
   const [error, setError] = useState<{ key: TranslationKey } | { text: string } | null>(null);
@@ -99,11 +100,15 @@ export default function EditRecipePage() {
         cookTime: recipe.cookTime,
         servings: recipe.servings,
         calories: recipe.calories,
+        timers: recipe.timers,
+        rating: recipe.rating,
+        notes: recipe.notes,
         tags: recipe.tags ?? [],
         videoUrl: recipe.videoUrl,
         imageUrl: recipe.imageUrl,
         servedWith: recipe.servedWith,
       });
+      setSource({ sourceUrl: recipe.sourceUrl, sourceName: recipe.sourceName });
     } catch (e) {
       if (e instanceof UnauthorizedError) {
         router.replace(`/login?callbackUrl=${encodeURIComponent(callbackUrl)}`);
@@ -131,7 +136,8 @@ export default function EditRecipePage() {
     if (!recipeId || !userId) return;
 
     try {
-      await saveRecipe(userId, values, recipeId);
+      // The form has no source fields; saving must not drop where the recipe was imported from.
+      await saveRecipe(userId, { ...values, ...source }, recipeId);
     } catch (e) {
       if (e instanceof UnauthorizedError) {
         router.replace(`/login?callbackUrl=${encodeURIComponent(callbackUrl)}`);

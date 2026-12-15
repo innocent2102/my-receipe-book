@@ -571,3 +571,19 @@ describe('assessDraft', () => {
     ).toEqual([]);
   });
 });
+
+describe('source name', () => {
+  it('takes the publisher of a JSON-LD recipe', () => {
+    expect(draftOf({ publisher: { '@type': 'Organization', name: ' Kitchen  Stories ' } })?.sourceName).toBe(
+      'Kitchen Stories'
+    );
+  });
+
+  it("falls back to the page's og:site_name", () => {
+    const page = html(ld(recipe())).replace(
+      '<head></head>',
+      '<head><meta property="og:site_name" content="Ana &amp; Co"></head>'
+    );
+    expect(extractRecipeDraft(page, SOURCE)?.sourceName).toBe('Ana & Co');
+  });
+});

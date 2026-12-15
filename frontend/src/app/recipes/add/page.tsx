@@ -16,7 +16,13 @@ import {
 import { AppHeader } from '../../../components/AppHeader';
 import CloseIcon from '@mui/icons-material/Close';
 import { RecipeForm, RecipeFormValues } from '../../../components/RecipeForm';
-import { takeImport, type ImportInfo, type ImportedRecipeDraft } from '../../../lib/importDraft';
+import {
+  describeMissingFields,
+  takeImport,
+  type ImportInfo,
+  type ImportedRecipeDraft,
+} from '../../../lib/importDraft';
+import { useCalorieSettings } from '../../../lib/calories';
 import { ImportReportDialog } from '../../../components/ImportReportDialog';
 import { useTranslation } from '../../../i18n/LanguageProvider';
 import { useLocalUserId, useLinkableRecipes, useSignInRequired } from '../../../lib/useLocalUser';
@@ -31,6 +37,7 @@ export default function AddRecipePage() {
   const linkableRecipes = useLinkableRecipes(userId);
   const [draft, setDraft] = useState<ImportedRecipeDraft | null>(null);
   const [importInfo, setImportInfo] = useState<ImportInfo | null>(null);
+  const { settings: calorieSettings } = useCalorieSettings();
   const [draftLoaded, setDraftLoaded] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const draftRead = useRef(false);
@@ -57,7 +64,7 @@ export default function AddRecipePage() {
     if (!userId) throw new Error(t('add.saveFailedGeneric'));
 
     try {
-      await saveRecipe(userId, { ...values, sourceUrl: draft?.sourceUrl });
+      await saveRecipe(userId, { ...values, sourceUrl: draft?.sourceUrl, sourceName: draft?.sourceName });
     } catch (e) {
       if (e instanceof UnauthorizedError) {
         router.replace('/login?callbackUrl=/recipes/add');
@@ -117,6 +124,18 @@ export default function AddRecipePage() {
               }
             >
               {t('importReport.notice')}
+            </Alert>
+          ) : null}
+
+          {draft && importInfo?.missing?.length ? (
+            <Alert severity="warning" sx={{ mb: 3 }}>
+              {t('add.importMissing', { fields: describeMissingFields(importInfo.missing, t) })}
+            </Alert>
+          ) : null}
+
+          {draft && draft.calories == null && calorieSettings.calorieTracking ? (
+            <Alert severity="info" sx={{ mb: 3 }}>
+              {t('add.importCaloriesHint')}
             </Alert>
           ) : null}
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { Box, Button, ButtonBase, Chip, IconButton, Link, Paper, Stack, Typography, alpha } from '@mui/material';
+import { Box, Button, ButtonBase, Chip, IconButton, Link, Paper, Rating, Stack, Typography, alpha } from '@mui/material';
 import AddPhotoIcon from '@mui/icons-material/AddPhotoAlternateOutlined';
 import AddIcon from '@mui/icons-material/Add';
 import RemoveIcon from '@mui/icons-material/Remove';
@@ -17,7 +17,7 @@ import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import BoltIcon from '@mui/icons-material/BoltOutlined';
 import NextLink from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
-import { youTubeEmbedUrl } from '../lib/youtube';
+import { isYouTubeUrl, youTubeEmbedUrl } from '../lib/youtube';
 import { recipeCoverUrl } from '../lib/recipeImage';
 import { addPhotoButtonSx } from './RecipeCards';
 import { useTranslation } from '../i18n/LanguageProvider';
@@ -25,6 +25,8 @@ import { capitalize } from '../lib/text';
 import { formatIngredientAmount, isConvertibleUnit } from '../lib/measurement';
 import { useDisplaySystem } from '../lib/measurementPreference';
 import { MeasurementSystemToggle } from './MeasurementSystemToggle';
+import { type RecipeTimer, recipeTimers } from '../lib/durations';
+import { InstructionText } from './InstructionText';
 
 export type RecipeViewIngredient = {
   id?: string;
@@ -43,9 +45,14 @@ export type RecipeViewData = {
   cookTime?: number;
   servings?: number;
   calories?: number;
+  timers?: RecipeTimer[];
+  /** The owner's rating and notes; never part of a shared recipe. */
+  rating?: number;
+  notes?: string;
   tags?: string[];
   videoUrl?: string;
   sourceUrl?: string;
+  sourceName?: string;
   imageUrl?: string;
   servedWith?: ({ recipeId: string; title: string } | { url: string; title: string })[];
 };
@@ -65,6 +72,7 @@ export function RecipeView({
   onAddImage,
   recipeHref,
   showCalories = false,
+  onStartTimer,
 }: {
   recipe: RecipeViewData;
   actions?: ReactNode;
@@ -72,6 +80,8 @@ export function RecipeView({
   recipeHref?: (id: string) => string;
   /** Only for owners who track calories; everyone else never sees them. */
   showCalories?: boolean;
+  /** Turns the durations in the steps into timer buttons. */
+  onStartTimer?: (timer: RecipeTimer) => void;
 }) {
   const { locale, t, tPlural } = useTranslation();
   const [readyIngredients, setReadyIngredients] = useState<Set<number>>(new Set());
@@ -112,7 +122,11 @@ export function RecipeView({
       Math.max(1, Math.min(Number.MAX_SAFE_INTEGER, (selected ?? baseServings) + offset))
     );
   };
-  const instructionSteps = (recipe.instructions ?? []).filter((step) => step.trim() !== '');
+  // Steps keep their position in `instructions`, which is what timers point at.
+  const instructionSteps = (recipe.instructions ?? [])
+    .map((text, position) => ({ text, position }))
+    .filter((step) => step.text.trim() !== '');
+  const timers = onStartTimer ? recipeTimers(recipe) : [];
   const videoEmbedUrl = recipe.videoUrl ? youTubeEmbedUrl(recipe.videoUrl) : null;
   const coverUrl = recipeCoverUrl(recipe);
   const hasImage = coverUrl !== undefined;
@@ -196,6 +210,14 @@ export function RecipeView({
           <Typography variant="body1" color="text.secondary" sx={{ mt: 1 }}>
             {recipe.description}
           </Typography>
+        ) : null}
+        {recipe.rating ? (
+          <Rating
+            value={recipe.rating}
+            readOnly
+            sx={{ mt: 1 }}
+            aria-label={t('detail.ratingAria', { rating: recipe.rating })}
+          />
         ) : null}
       </Box>
 
@@ -403,7 +425,11 @@ export function RecipeView({
                     variant="body1"
                     sx={{ flex: 1, pt: 0.5, textDecoration: done ? 'line-through' : 'none' }}
                   >
-                    {step}
+                    <InstructionText
+                      text={step.text}
+                      timers={timers.filter((timer) => timer.step === step.position)}
+                      onStartTimer={onStartTimer}
+                    />
                   </Typography>
                   <ButtonBase
                     role="checkbox"
@@ -427,6 +453,19 @@ export function RecipeView({
               );
             })}
           </Stack>
+        </Box>
+      ) : null}
+
+      {recipe.notes ? (
+        <Box>
+          <Typography variant="h6" component="h2" sx={{ ...sectionTitleSx, mb: 1.5 }}>
+            {t('detail.notes')}
+          </Typography>
+          <Paper sx={{ p: 2 }}>
+            <Typography variant="body1" sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>
+              {recipe.notes}
+            </Typography>
+          </Paper>
         </Box>
       ) : null}
 
@@ -497,14 +536,18 @@ export function RecipeView({
 
       {recipe.sourceUrl ? (
         <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
-          {t('recipe.source')}:{' '}
+          {t(isYouTubeUrl(recipe.sourceUrl) ? 'recipe.sourceVideo' : 'recipe.source')}:{' '}
           <Link
             href={recipe.sourceUrl}
             target="_blank"
             rel="noopener noreferrer nofollow"
-            title={t('recipe.sourceOpen')}
+            title={t(isYouTubeUrl(recipe.sourceUrl) ? 'recipe.sourceVideoOpen' : 'recipe.sourceOpen')}
           >
-            {recipe.sourceUrl}
+            {recipe.sourceName
+              ? isYouTubeUrl(recipe.sourceUrl)
+                ? `${recipe.sourceName} · YouTube`
+                : recipe.sourceName
+              : recipe.sourceUrl}
           </Link>
         </Typography>
       ) : null}

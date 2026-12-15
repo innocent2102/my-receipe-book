@@ -150,7 +150,9 @@ export function parseIngredientLine(line: string): ParsedIngredient | null {
   const cleaned = line
     .replace(/\s+/g, ' ')
     .replace(/^[-–—•*·\s]+/, '')
-    .trim();
+    .trim()
+    // WP Recipe Maker wraps notes in parentheses even when the author already did: "((to garnish))".
+    .replace(/\(\s*\(\s*([^()]*?)\s*\)\s*\)/g, '($1)');
   if (!cleaned) return null;
 
   const quantity = readAmount(cleaned);

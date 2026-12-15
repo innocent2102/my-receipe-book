@@ -31,6 +31,15 @@ describe('import draft storage', () => {
     expect(takeImport()).toEqual({ draft, info: { method: 'photo', aiUsed: true } });
   });
 
+  it('keeps only known missing fields of the import info', () => {
+    saveImportDraft(draft, { method: 'url', aiUsed: true, missing: ['servings', 'image'] });
+    sessionStorage.setItem(
+      'recipe-book.importDraft',
+      JSON.stringify({ ...draft, importInfo: { method: 'url', aiUsed: true, missing: ['image', 'nonsense', 'time'] } })
+    );
+    expect(takeImport()?.info).toEqual({ method: 'url', aiUsed: true, missing: ['time', 'image'] });
+  });
+
   it('ignores missing or unknown import info', () => {
     saveImportDraft(draft);
     expect(takeImport()).toEqual({ draft, info: null });

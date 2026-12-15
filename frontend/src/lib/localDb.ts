@@ -1,6 +1,7 @@
 'use client';
 
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import type { RecipeTimer } from './durations';
 
 /**
  * The on-device recipe database (IndexedDB), one database per signed-in user.
@@ -27,10 +28,18 @@ export type LocalRecipe = {
   servings?: number;
   /** Kilocalories of one serving. */
   calories?: number;
+  /** Cooking timers of the steps; undefined until saved, then they are detected from the text. */
+  timers?: RecipeTimer[];
+  /** The owner's own 1-5 star rating. */
+  rating?: number;
+  /** The owner's personal cooking notes. */
+  notes?: string;
   tags?: string[];
   videoUrl?: string;
   imageUrl?: string;
   sourceUrl?: string;
+  /** Who published the source, e.g. the YouTube channel a recipe was imported from. */
+  sourceName?: string;
   servedWith?: ServedWithLink[];
   createdAt?: string;
   updatedAt?: string;
@@ -49,10 +58,18 @@ export type RecipeValues = {
   servings?: number;
   /** Kilocalories of one serving. */
   calories?: number;
+  /** Cooking timers of the steps; undefined until saved, then they are detected from the text. */
+  timers?: RecipeTimer[];
+  /** The owner's own 1-5 star rating. */
+  rating?: number;
+  /** The owner's personal cooking notes. */
+  notes?: string;
   tags?: string[];
   videoUrl?: string;
   imageUrl?: string;
   sourceUrl?: string;
+  /** Who published the source, e.g. the YouTube channel a recipe was imported from. */
+  sourceName?: string;
   servedWith?: ServedWithLink[];
 };
 
@@ -213,10 +230,14 @@ function toLocalRecipe(
     cookTime: values.cookTime,
     servings: values.servings,
     calories: values.calories,
+    timers: values.timers,
+    rating: values.rating,
+    notes: values.notes,
     tags: values.tags,
     videoUrl: values.videoUrl,
     imageUrl: values.imageUrl,
     sourceUrl: values.sourceUrl,
+    sourceName: values.sourceName,
     servedWith: values.servedWith,
     createdAt,
     updatedAt,

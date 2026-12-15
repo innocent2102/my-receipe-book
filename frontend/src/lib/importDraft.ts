@@ -1,10 +1,28 @@
 import type { RecipeFormValues } from '../components/RecipeForm';
+import type { TranslationKey } from '../i18n/translations';
 
 /** A recipe parsed from a website, waiting for the user to review it on the add page. */
-export type ImportedRecipeDraft = RecipeFormValues & { sourceUrl?: string };
+export type ImportedRecipeDraft = RecipeFormValues & { sourceUrl?: string; sourceName?: string };
 
-/** How a draft was imported, so the user can report an import that went wrong. */
-export type ImportInfo = { method: 'url' | 'photo'; aiUsed: boolean };
+/** Fields the source did not state, which the add page asks the user to fill in. */
+export const MISSING_FIELDS = ['description', 'ingredients', 'instructions', 'quantities', 'time', 'servings', 'image'] as const;
+export type MissingField = (typeof MISSING_FIELDS)[number];
+
+/**
+ * How a draft was imported, so the user can report an import that went wrong; `missing`
+ * lists what the source did not say.
+ */
+export type ImportInfo = { method: 'url' | 'photo'; aiUsed: boolean; missing?: MissingField[] };
+
+export function readMissingFields(value: unknown): MissingField[] {
+  if (!Array.isArray(value)) return [];
+  return MISSING_FIELDS.filter((field) => value.includes(field));
+}
+
+/** "description, servings" in the current language. */
+export function describeMissingFields(fields: MissingField[], t: (key: TranslationKey) => string): string {
+  return fields.map((field) => t(`importMissing.${field}`)).join(', ');
+}
 
 const DRAFT_KEY = 'recipe-book.importDraft';
 const INFO_KEY = 'importInfo';
@@ -20,9 +38,10 @@ export function saveImportDraft(draft: ImportedRecipeDraft, info?: ImportInfo): 
 
 function readImportInfo(value: unknown): ImportInfo | null {
   if (!value || typeof value !== 'object') return null;
-  const { method, aiUsed } = value as Record<string, unknown>;
+  const { method, aiUsed, missing } = value as Record<string, unknown>;
   if (method !== 'url' && method !== 'photo') return null;
-  return { method, aiUsed: aiUsed === true };
+  const fields = readMissingFields(missing);
+  return { method, aiUsed: aiUsed === true, ...(fields.length > 0 ? { missing: fields } : {}) };
 }
 
 /** Reads the draft and how it was imported once; a reload of the add page starts clean. */

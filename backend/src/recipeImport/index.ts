@@ -16,6 +16,14 @@ export type { RecipeDraft } from './extract.js';
 export { createAiRecipeExtractor, type AiExtraction, type AiRecipeExtractor } from './aiFallback.js';
 export { importRecipeFromPhoto, type PhotoRecipeDraft } from './photoImport.js';
 export {
+  YouTubeImporter,
+  createYouTubeClient,
+  youTubeApiKeyFromEnv,
+  youTubeVideoId,
+  type YouTubeClient,
+  type YouTubeImportResult,
+} from './youtube.js';
+export {
   findRecipeImages,
   type ImageCandidate,
   type ImageSearchInput,
@@ -115,6 +123,7 @@ export function mergeDrafts(structured: RecipeDraft | null, ai: RecipeDraft): Re
     videoUrl: structured.videoUrl ?? ai.videoUrl,
     imageUrl: structured.imageUrl ?? ai.imageUrl,
     sourceUrl: structured.sourceUrl || ai.sourceUrl,
+    sourceName: structured.sourceName ?? ai.sourceName,
   };
 }
 

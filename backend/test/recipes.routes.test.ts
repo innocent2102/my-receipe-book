@@ -793,6 +793,223 @@ describe('POST /api/recipes/from-url', () => {
   });
 });
 
+describe('POST /api/recipes/from-url with YouTube links', () => {
+  let fetchMock: MockInstance<typeof fetch>;
+  const recipePage = `<script type="application/ld+json">${JSON.stringify({
+    '@type': 'Recipe',
+    name: 'Shakshuka',
+    recipeIngredient: ['4 eggs', '400 g tomatoes'],
+    recipeInstructions: 'Simmer the tomatoes, then poach the eggs.',
+  })}</script>`;
+  const longDescription =
+    'Today we cook a cosy one-pan shakshuka. You need 4 eggs and 400 g of tomatoes. Simmer the tomatoes for ten minutes, then poach the eggs in the sauce.';
+
+  const videoResponse = (id: string, description: string) =>
+    new Response(
+      JSON.stringify({
+        items: [
+          {
+            id,
+            snippet: {
+              title: 'Easy shakshuka',
+              description,
+              channelTitle: 'Cook With Ana',
+              thumbnails: { high: { url: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` } },
+            },
+            status: { privacyStatus: 'public' },
+          },
+        ],
+      }),
+      { headers: { 'content-type': 'application/json' } }
+    );
+
+  /** Answers the YouTube API with `description` and any other address with the recipe page. */
+  const serve = (id: string, description: string) =>
+    fetchMock.mockImplementation(async (input) =>
+      String(input).startsWith('https://www.googleapis.com/youtube/v3/videos')
+        ? videoResponse(id, description)
+        : new Response(recipePage, { headers: { 'content-type': 'text/html' } })
+    );
+
+  const importLink = (user: string, body: Record<string, unknown>) =>
+    api.post('/api/recipes/from-url').set(asUser(user)).send(body);
+
+  beforeEach(() => {
+    fetchMock = vi.spyOn(globalThis, 'fetch');
+    vi.stubEnv('YOUTUBE_API_KEY', 'yt-test-key');
+    vi.stubEnv('OPENAI_API_KEY', 'sk-test');
+    aiProvider.extractRecipe.mockReset();
+  });
+
+  afterEach(() => {
+    fetchMock.mockRestore();
+    vi.unstubAllEnvs();
+  });
+
+  it('imports the recipe page linked in the description without AI', async () => {
+    serve('aaaaaaaaaa1', `Full recipe: https://cooking.example/shakshuka\nFollow me https://instagram.com/ana`);
+
+    const res = await importLink('yt-site', { url: 'https://youtu.be/aaaaaaaaaa1' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({
+      title: 'Shakshuka',
+      sourceUrl: 'https://www.youtube.com/watch?v=aaaaaaaaaa1',
+      videoUrl: 'https://www.youtube.com/watch?v=aaaaaaaaaa1',
+      sourceName: 'Cook With Ana',
+    });
+    expect(res.body.meta).toMatchObject({
+      source: 'youtube',
+      method: 'youtube-website',
+      aiUsed: false,
+      aiCredits: 0,
+      recipePageUrl: 'https://cooking.example/shakshuka',
+      video: { title: 'Easy shakshuka', channelTitle: 'Cook With Ana' },
+    });
+    expect(String(fetchMock.mock.calls[0][0])).toContain('key=yt-test-key');
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('instagram.com'))).toBe(false);
+    expect(aiProvider.extractRecipe).not.toHaveBeenCalled();
+    expect(db().prepare('SELECT COUNT(*) AS n FROM recipes').get()).toEqual({ n: 0 });
+  });
+
+  it('asks before letting the AI read the description, then reads it once confirmed', async () => {
+    serve('bbbbbbbbbb2', longDescription);
+    aiProvider.extractRecipe.mockResolvedValueOnce({
+      model: 'test-model',
+      recipe: {
+        isRecipe: true,
+        notRecipeReason: null,
+        title: 'Shakshuka',
+        description: null,
+        ingredients: ['4 eggs', '400 g tomatoes'],
+        instructions: ['Simmer the tomatoes.', 'Poach the eggs.'],
+        prepTimeMinutes: null,
+        cookTimeMinutes: null,
+        totalTimeMinutes: null,
+        servings: null,
+        tags: [],
+      },
+    });
+
+    const first = await importLink('yt-ai', { url: 'https://www.youtube.com/shorts/bbbbbbbbbb2' });
+    expect(first.status).toBe(200);
+    expect(first.body).toMatchObject({
+      success: true,
+      data: null,
+      meta: { source: 'youtube', aiConfirmationRequired: true, aiCredits: 1 },
+    });
+    expect(aiProvider.extractRecipe).not.toHaveBeenCalled();
+
+    const second = await importLink('yt-ai', { url: 'https://www.youtube.com/shorts/bbbbbbbbbb2', useAi: true });
+    expect(second.status).toBe(200);
+    expect(second.body.data).toMatchObject({
+      title: 'Shakshuka',
+      ingredients: [
+        { name: 'eggs', amount: 4 },
+        { name: 'tomatoes', amount: 400, unit: 'g' },
+      ],
+      sourceName: 'Cook With Ana',
+      imageUrl: 'https://i.ytimg.com/vi/bbbbbbbbbb2/hqdefault.jpg',
+    });
+    expect(second.body.meta).toMatchObject({ method: 'youtube-ai', aiUsed: true, aiCredits: 1 });
+    expect(second.body.meta.missing).toEqual(expect.arrayContaining(['description', 'time', 'servings']));
+    expect(aiProvider.extractRecipe).toHaveBeenCalledWith(
+      expect.objectContaining({ source: 'video-description', content: expect.stringContaining('poach the eggs') })
+    );
+    // The video was cached after the first request: no second API call.
+    expect(fetchMock.mock.calls.filter(([input]) => String(input).includes('googleapis'))).toHaveLength(1);
+    expect(db().prepare('SELECT COUNT(*) AS n FROM recipes').get()).toEqual({ n: 0 });
+  });
+
+  it('answers 422 insufficient_description when the AI finds no recipe, saving nothing', async () => {
+    serve('ccccccccc_3', longDescription);
+    aiProvider.extractRecipe.mockResolvedValueOnce({
+      model: 'test-model',
+      recipe: { isRecipe: false, notRecipeReason: 'vlog', title: '', ingredients: [], instructions: [], tags: [] },
+    });
+
+    const res = await importLink('yt-not-recipe', { url: 'https://www.youtube.com/watch?v=ccccccccc_3', useAi: true });
+
+    expect(res.status).toBe(422);
+    expect(res.body.code).toBe('insufficient_description');
+    expect(db().prepare('SELECT COUNT(*) AS n FROM recipes').get()).toEqual({ n: 0 });
+  });
+
+  it('answers 503 youtube_unavailable when no API key is configured', async () => {
+    vi.stubEnv('YOUTUBE_API_KEY', '');
+
+    const res = await importLink('yt-no-key', { url: 'https://youtu.be/ddddddddd-4' });
+
+    expect(res.status).toBe(503);
+    expect(res.body.code).toBe('youtube_unavailable');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('answers 400 invalid_url for a YouTube link without a video', async () => {
+    const res = await importLink('yt-bad', { url: 'https://www.youtube.com/@cookwithana' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('invalid_url');
+  });
+
+  it('answers 503 ai_unavailable when the user is not entitled to the AI step', async () => {
+    serve('eeeeeeeeee5', longDescription);
+    const restore = setAiEntitlementPolicy((_user, feature) => feature !== 'youtube_import');
+    try {
+      const res = await importLink('yt-not-entitled', { url: 'https://youtu.be/eeeeeeeeee5', useAi: true });
+      expect(res.status).toBe(503);
+      expect(res.body.code).toBe('ai_unavailable');
+      expect(aiProvider.extractRecipe).not.toHaveBeenCalled();
+    } finally {
+      restore();
+    }
+  });
+
+  it('warns about a recipe already saved from the same video', async () => {
+    serve('ffffffffff6', 'Recipe: https://cooking.example/shakshuka');
+    const saved = await createRecipe(api, USER_A, {
+      title: 'My shakshuka',
+      videoUrl: 'https://youtu.be/ffffffffff6',
+    });
+
+    const mine = await importLink(USER_A, { url: 'https://www.youtube.com/watch?v=ffffffffff6' });
+    expect(mine.body.meta.duplicate).toEqual({ id: saved.id, title: 'My shakshuka' });
+
+    const someoneElse = await importLink(USER_B, { url: 'https://www.youtube.com/watch?v=ffffffffff6' });
+    expect(someoneElse.body.meta).not.toHaveProperty('duplicate');
+  });
+
+  it('maps an exhausted YouTube quota to youtube_quota', async () => {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ error: { code: 403, errors: [{ reason: 'quotaExceeded' }] } }), { status: 403 })
+    );
+
+    const res = await importLink('yt-quota', { url: 'https://youtu.be/ggggggggg77' });
+
+    expect(res.status).toBe(503);
+    expect(res.body.code).toBe('youtube_quota');
+  });
+});
+
+describe('recipe source name', () => {
+  it('stores the source name with its source link and keeps it through edits', async () => {
+    const input = { sourceUrl: 'https://www.youtube.com/watch?v=aaaaaaaaaa1', sourceName: '  Cook   With Ana ' };
+    const created = await createRecipe(api, USER_A, input);
+    expect(created.sourceName).toBe('Cook With Ana');
+
+    await api.put(`/api/recipes/${created.id}`).set(asUser(USER_A)).send(recipeInput({ ...input, title: 'Edited' }));
+    const detail = await api.get(`/api/recipes/${created.id}`).set(asUser(USER_A));
+    expect(detail.body.data).toMatchObject({ title: 'Edited', sourceName: 'Cook With Ana' });
+    const list = await api.get('/api/recipes').set(asUser(USER_A));
+    expect(list.body.data[0].sourceName).toBe('Cook With Ana');
+  });
+
+  it('drops a source name without a source link', async () => {
+    const created = await createRecipe(api, USER_A, { sourceName: 'Somebody' });
+    expect(created).not.toHaveProperty('sourceName');
+  });
+});
+
 describe('POST /api/recipes/from-photo', () => {
   const PHOTO = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
   const aiPancakes = {

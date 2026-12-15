@@ -258,10 +258,14 @@ export function recipeValuesOf(recipe: LocalRecipe): RecipeValues {
     cookTime: recipe.cookTime,
     servings: recipe.servings,
     calories: recipe.calories,
+    timers: recipe.timers,
+    rating: recipe.rating,
+    notes: recipe.notes,
     tags: recipe.tags,
     videoUrl: recipe.videoUrl,
     imageUrl: recipe.imageUrl,
     sourceUrl: recipe.sourceUrl,
+    sourceName: recipe.sourceName,
     servedWith: recipe.servedWith,
   };
 }

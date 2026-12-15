@@ -1,5 +1,7 @@
 /** Portable JSON format for exporting/importing recipes between installs. */
 
+import type { RecipeTimer } from './durations';
+
 export const RECIPE_EXPORT_FORMAT = 'my-receipe-book.recipes';
 export const RECIPE_EXPORT_VERSION = 1;
 
@@ -24,9 +26,16 @@ export type ExportRecipe = {
   cookTime?: number;
   servings?: number;
   calories?: number;
+  /** Cooking timers of the steps (`step` indexes `instructions`). */
+  timers?: RecipeTimer[];
+  rating?: number;
+  notes?: string;
   tags?: string[];
   videoUrl?: string;
   imageUrl?: string;
+  /** Where an imported recipe came from, e.g. a YouTube video, and who published it. */
+  sourceUrl?: string;
+  sourceName?: string;
   servedWith?: ExportServedWith[];
 };
 
@@ -46,9 +55,14 @@ type SourceRecipe = {
   cookTime?: number;
   servings?: number;
   calories?: number;
+  timers?: RecipeTimer[];
+  rating?: number;
+  notes?: string;
   tags?: string[];
   videoUrl?: string;
   imageUrl?: string;
+  sourceUrl?: string;
+  sourceName?: string;
   servedWith?: ({ recipeId: string; title: string } | { url: string; title: string })[];
 };
 
@@ -74,11 +88,16 @@ export function toExportRecipe(recipe: SourceRecipe): ExportRecipe {
     ...(recipe.cookTime != null ? { cookTime: recipe.cookTime } : {}),
     ...(recipe.servings != null ? { servings: recipe.servings } : {}),
     ...(recipe.calories != null ? { calories: recipe.calories } : {}),
+    ...(recipe.timers ? { timers: recipe.timers.map((timer) => ({ ...timer })) } : {}),
+    ...(recipe.rating != null ? { rating: recipe.rating } : {}),
+    ...(recipe.notes ? { notes: recipe.notes } : {}),
     ...(recipe.tags && recipe.tags.length > 0 ? { tags: recipe.tags } : {}),
     ...(recipe.videoUrl ? { videoUrl: recipe.videoUrl } : {}),
     // Uploaded photos live behind a local id, which means nothing on another install;
     // only absolute addresses survive the round trip.
     ...(/^https?:\/\//i.test(recipe.imageUrl ?? '') ? { imageUrl: recipe.imageUrl } : {}),
+    ...(recipe.sourceUrl ? { sourceUrl: recipe.sourceUrl } : {}),
+    ...(recipe.sourceUrl && recipe.sourceName ? { sourceName: recipe.sourceName } : {}),
     ...(recipe.servedWith && recipe.servedWith.length > 0
       ? { servedWith: recipe.servedWith.map(toExportServedWith) }
       : {}),

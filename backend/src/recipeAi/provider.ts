@@ -13,6 +13,8 @@ export type AiImage = {
  */
 export type RecipeAiRequest =
   | { source: 'web-page'; url: string; content: string }
+  /** The title, channel and description of a video; the video itself is never sent. */
+  | { source: 'video-description'; url: string; content: string }
   | { source: 'photo'; images: AiImage[]; hint?: string };
 
 export type RecipeAiResult = {

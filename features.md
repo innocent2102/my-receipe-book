@@ -64,8 +64,10 @@ implementation so the list is easy to keep up to date.
 
 - **Recipe cards** in a responsive 1/2/3-column grid: recipes with a photo get a hero image with
   tag, time and servings chips laid over it; recipes without one get a tinted placeholder cover
-  of the same size with the same chips, so every card lines up. All cards share one width and
-  height, show the title and a short description (no ingredients) and round action buttons;
+  of the same size with the same chips, so every card lines up. All cards share one width; on phones each
+  is only as tall as its content, while in the multi-column layout the cards in a row share one
+  height. They show the title, a description of up to three lines (no
+  ingredients) and round action buttons;
   hovering the description shows it in full in a tooltip
   (`frontend/src/components/RecipeCards.tsx`, `frontend/src/app/recipes/page.tsx`).
 - **"New recipe" floating button** and an overflow (⋮) menu for link import, file import and
@@ -241,6 +243,66 @@ implementation so the list is easy to keep up to date.
   `recipe_image_search.page_failed` and `recipe_image_search.rate_limited`.
 - **Replaced and deleted photos are cleaned up** once no recipe points at them any more.
 
+## Cooking mode
+
+- **Start cooking** — the recipe page's first action ("Continue cooking" while a session is
+  unfinished) asks for the number of servings, scaling the ingredient amounts, and opens a
+  full-screen, distraction-free view without the app's navigation (`StartCookingDialog` and
+  `CookingMode` in `frontend/src/components/CookingMode.tsx`, wired in
+  `frontend/src/app/recipes/[id]/page.tsx`). Disabled for recipes without steps.
+- **One step at a time** in large text, with big Previous / Next buttons, "Step X of Y", a
+  progress bar, a row of numbered buttons to jump to any step, the left/right arrow keys and
+  "Mark as done" per step.
+- **Ingredients** — the ingredients the current step mentions are shown next to it (matched by
+  name, `ingredientsForStep` in `frontend/src/lib/cookingSession.ts`), and the full list opens in
+  a drawer without leaving cooking mode. Amounts follow the chosen servings and each ingredient
+  can be ticked as prepared/used.
+- **Screen stays on** through the Screen Wake Lock API where supported; the lock is released when
+  cooking mode closes (`useWakeLock`).
+- **Voice navigation** (optional, only where the browser supports speech recognition) —
+  "next step", "previous step", "repeat" (reads the step aloud) and "show ingredients", in
+  English and Polish ("dalej", "wstecz", "powtórz", "składniki"); it can be turned off at any time
+  (`matchVoiceCommand`, `useVoiceCommands`, `useSpeak`).
+- **Session kept on the device** — the current step, completed steps, ticked ingredients and
+  servings are saved in the on-device database (`cooking.<recipeId>` in the local key-value store)
+  on every change, so the user can leave, go offline or reload; reopening offers Resume or Start
+  over.
+- **Finishing** — after the last step "Finish" asks (optionally) for a 1–5 star rating, a cooking
+  note (appended to the recipe's notes with the date) and a photo of the dish (replaces the
+  recipe photo; needs a connection), then returns to the recipe page and clears the session
+  (`FinishCookingDialog`). If this recipe's timers are still running, the user first confirms
+  cancelling them.
+- **Rating and personal notes** can also be edited in the recipe form ("Your notes") and are shown
+  on the recipe page; they are private — share links and copies of shared recipes leave them out
+  (`backend/src/routes/share.ts`).
+
+## Kitchen timers
+
+- **Durations detected in the steps** — "30 seconds", "20 minutes", "2 hours", "1 hour and 30
+  minutes", "15 min", ranges like "20–25 minutes", in English and Polish ("20 minut",
+  "1 godz. i 15 min", "pół godziny"). Temperatures, amounts and other numbers are ignored
+  (`detectDurations` in `frontend/src/lib/durations.ts`, deterministic, no AI).
+- **Timers saved with the recipe** — each step's timers (`{ step, seconds, maxSeconds?, text?,
+  label? }`, max 10 per step, up to 48 h) are stored in `instructions.timers`
+  (`normalizeTimers` in `backend/src/routes/recipes.ts`). The recipe form detects them while a step
+  is typed and shows them as chips under the step: click to correct the duration, range or name,
+  delete to remove, "Add timer" to add one by hand. Recipes saved before timers existed, and
+  imported ones, get detected timers on the fly (no `timers` field means "detect"; an empty list
+  means "none"). Timers are part of the JSON export/import.
+- **Interactive timer chips** in the steps on the recipe page and in cooking mode; tapping one lets
+  the user pick a value from a range or adjust the duration before starting — nothing starts on
+  its own (`InstructionText`, `RecipeTimerStarter`, `TimerEditDialog`).
+- **Timer panel** — any number of timers run at once, each with a countdown, progress bar,
+  pause/resume, reset, ±1 minute and cancel, plus custom timers; it opens from a floating button
+  available on every page (`TimerHost`, `TimerPanel` in `frontend/src/components/TimerHost.tsx`,
+  mounted in `frontend/src/providers/Providers.tsx`).
+- **Accurate and persistent** — timers count from absolute end times (`frontend/src/lib/kitchenTimers.ts`),
+  are saved in the on-device database, survive navigation, reloads and offline use, and catch up
+  when the tab wakes; a timer that ran out while the app was closed shows as finished on return.
+- **Alarms** — a finished timer shows an alert naming the timer and recipe with +1 min, +5 min and
+  Dismiss, plays a sound, vibrates and shows a device notification where allowed; notification
+  permission is asked only when the first timer starts (`frontend/src/lib/timerAlerts.ts`).
+  Alarms are not guaranteed while the browser is closed.
 ## Shopping list
 
 - **One shopping list per user**, created automatically on first use
@@ -271,10 +333,6 @@ implementation so the list is easy to keep up to date.
   strip of day chips that jumps to a day (dots mark days with meals), and today highlighted.
 - **Offline copy** — weeks you have opened are saved on the device (per user) and shown
   instantly, then refreshed; they stay readable without a connection.
-- **Add to Google Calendar** — every planned meal has a calendar button that opens Google Calendar
-  with a pre-filled event (title, date, 19:00 start by default, one hour long, a link back to the
-  recipe in the description). You save the event yourself, so the app never needs calendar
-  permissions (`frontend/src/lib/googleCalendarLink.ts`).
 - **Shopping list for a whole day** — every day with meals has a shopping-cart button that opens
   the same "add to shopping list" dialog with the ingredients of all that day's recipes combined:
   the same ingredient in the same unit is one line with the amounts added up (the shopping list's
@@ -374,7 +432,49 @@ for users who turned them off.
   quantities written after the ingredient name (`backend/src/recipeImport/ingredientParser.ts`).
 - **Safe fetching** — http(s) only, private and loopback addresses rejected (also after each
   redirect), with timeout and response-size limits and a per-user rate limit.
-- **Source link** stored with the imported recipe and shown on the recipe page.
+- **Source link and source name** stored with the imported recipe and shown on the recipe page
+  (`sourceUrl`, `sourceName` / column `source_name`). The name is the publisher: schema.org
+  `publisher` (JSON-LD and microdata), else the page's `og:site_name`, or the YouTube channel.
+  The recipe page shows "Source: {name}" linking to the source, and "Video: {channel} · YouTube"
+  for YouTube sources (`frontend/src/components/RecipeView.tsx`). A name is only kept together
+  with a source link. The edit page sends the loaded source back, so editing a recipe no longer
+  drops it. The JSON export carries both fields.
+- **Import from YouTube** (`backend/src/recipeImport/youtube.ts` - the `YouTubeImporter`
+  adapter, wired into `POST /api/recipes/from-url` in `backend/src/routes/recipes.ts`; dialog
+  `frontend/src/components/ImportFromUrlDialog.tsx`). Paste or share (Web Share Target) a
+  `youtube.com/watch?v=`, `youtu.be/`, `/shorts/`, `/live/` or `/embed/` link and YouTube is
+  recognised automatically. Video facts (title, description, channel, thumbnail) come from the
+  official **YouTube Data API v3** `videos.list` (1 quota unit, key `YOUTUBE_API_KEY` on the
+  backend only, answers cached for 10 minutes). The video, its audio and transcripts are never
+  downloaded. Then:
+  - **Recipe page linked in the description** → up to 3 links (social, shop and support links
+    are skipped; links on a line saying "recipe"/"przepis"/… first) go through the regular
+    website import, with its SSRF checks, and only published JSON-LD/microdata is accepted. No AI
+    is used and no credit is spent (`meta.method: 'youtube-website'`, `meta.recipePageUrl`).
+  - **No usable link** → a description with under 80 characters of text answers
+    `insufficient_description` (422). Otherwise the first answer is
+    `{ data: null, meta: { aiConfirmationRequired: true, aiCredits } }`. The dialog shows the video
+    and the credit cost, and only "Read with AI" resends with `useAi: true`. The AI reads the
+    title, channel and description (max 12,000 characters, `source: 'video-description'`). It is
+    told to use only what is written and to leave missing values empty
+    (`meta.method: 'youtube-ai'`). Credits are counted (`ai_credits.used` log) only when a recipe
+    was found.
+  - The draft keeps the **video as its source** (`sourceUrl` and `videoUrl` = the watch URL, so
+    the video plays in the recipe) and the **channel as `sourceName`**. The photo comes from the
+    linked page, else YouTube's thumbnail.
+  - **Missing information** (`meta.missing`: description, ingredients, instructions,
+    quantities, time, servings, image) is listed in the dialog and again on the add page, so the
+    user fills it in. Calories are not imported; the add page points to "Count with AI", whose
+    result is labelled an estimate.
+  - **Duplicates** - `meta.duplicate: { id, title }` when one of the user's recipes already has
+    this video as its video or source, shown as a warning with a link. Identical requests running
+    at the same time share one import.
+  - Errors: `invalid_url` (400), `video_unavailable` (404, private/removed),
+    `youtube_unavailable` (503, API down or no key configured), `youtube_quota` (503, HTTP 429 or
+    quota/rate-limit reasons), `insufficient_description` (422, also when the AI finds no
+    recipe), `ai_unavailable` (503, AI down, not configured or not entitled). Nothing is ever
+    saved by the import itself. Logged as `recipe_import.youtube` / `recipe_import.failed`
+    (`source: 'youtube'`).
 - **Import diagnostics** — every URL import is logged (`backend/src/recipeImport/index.ts`):
   - `recipe_import.succeeded` (info): which tier found the recipe (`json-ld`, `microdata`,
     `markup` or `ai`), whether it was structured, fetch facts (final URL, status, content type,
@@ -455,8 +555,10 @@ AI features are flagged so they can later be sold as a subscription/payment add-
 - **Registry** — `AI_FEATURES` in `backend/src/aiFeatures.ts` lists every feature that calls an
   AI model: `url_import_fallback` (AI reads pages without usable recipe data),
   `url_import_retry` ("Import again with AI"), `photo_import` (recipe from a photo),
-  `image_search` (find an existing photo for a recipe without one) and `calorie_estimate`
-  (count a recipe's calories per serving). New AI
+  `image_search` (find an existing photo for a recipe without one), `calorie_estimate`
+  (count a recipe's calories per serving) and `youtube_import` (read a recipe from a YouTube
+  video description). Each costs `AI_CREDIT_COST` credits (1 for now), shown to the user before
+  the YouTube AI step. New AI
   code must add an entry there (and to `AI_FEATURE_IDS` in `frontend/src/lib/aiFeatures.ts`).
 - **Entitlement gate** — `canUseAiFeature(userId, feature)` is checked before the model is
   called; the policy currently allows every signed-in user and is the single place to plug in
@@ -555,12 +657,12 @@ All backend routes require the proxy headers and operate on the current user onl
 | GET | `/api/health` | Service and database status |
 | GET | `/api/recipes` | List the user's recipes |
 | GET | `/api/recipes/:id` | Fetch one recipe |
-| POST | `/api/recipes` | Create a recipe |
+| POST | `/api/recipes` | Create a recipe (besides the content: optional per-step `timers`, the owner's `rating` 1–5 and `notes`) |
 | PUT | `/api/recipes/:id` | Update a recipe |
 | DELETE | `/api/recipes/:id` | Delete a recipe |
 | POST | `/api/recipes/import` | Bulk import (max 500, transactional) |
 | POST | `/api/recipes/bulk-delete` | Delete several recipes `{ ids }` (max 500, transactional) |
-| POST | `/api/recipes/from-url` | Build a recipe draft from a website link (AI fallback when configured; body `{ url, forceAi? }` - `forceAi` re-reads the page with AI; response `meta: { method, aiUsed, aiAvailable }`) |
+| POST | `/api/recipes/from-url` | Build a recipe draft from a website link (AI fallback when configured; body `{ url, forceAi? }` - `forceAi` re-reads the page with AI; response `meta: { method, aiUsed, aiAvailable }`). YouTube links: body `{ url, useAi? }`; response `meta: { source: 'youtube', video, method, aiUsed, aiCredits, missing, recipePageUrl?, duplicate? }`, or `data: null` with `meta.aiConfirmationRequired` until `useAi: true` is sent; error codes `video_unavailable`, `youtube_unavailable`, `youtube_quota`, `insufficient_description`, `ai_unavailable` |
 | POST | `/api/recipes/from-photo` | AI reads a recipe from a photo (raw JPEG/PNG/WebP/GIF body, max 10 MB, 5 per minute) and returns a draft; nothing is saved |
 | POST | `/api/recipes/image-suggestions` | Existing photos of a dish from its source page and an AI web search (body `{ title, description?, ingredients?, sourceUrl? }`, 5 per minute); returns `candidates: [{ imageUrl, pageUrl, pageTitle?, origin }]` and `meta: { aiUsed }`; nothing is saved |
 | POST | `/api/recipes/calorie-estimate` | AI calories per serving (AI feature `calorie_estimate`, 10 per minute); body `{ recipeId }` (saves the result and returns the updated `recipe`) or a draft `{ title, servings?, ingredients }` (nothing saved); returns `{ caloriesPerServing, totalCalories, servings }`; error codes `ai_not_entitled`, `missing_ingredients`, `no_estimate`, `rate_limited`, `ai_unavailable` |
@@ -591,7 +693,7 @@ All backend routes require the proxy headers and operate on the current user onl
 | POST | `/api/share/view/:token/import` | Save a shared recipe to your own book |
 | POST | `/api/images` | Upload a recipe photo (raw image bytes) |
 | GET | `/api/images/:id` | Read an uploaded photo (no sign-in required) |
-| GET | `/api/ai-features` | Which AI features the user can use now (`{ url_import_fallback, url_import_retry, photo_import, image_search, calorie_estimate }`) |
+| GET | `/api/ai-features` | Which AI features the user can use now (`{ url_import_fallback, url_import_retry, photo_import, image_search, calorie_estimate, youtube_import }`) |
 | POST | `/api/feedback` | Send feedback about the app `{ rating: 1-5, comment?, page?, userAgent? }` |
 | GET | `/api/admin/me` | Whether the current user is an admin (`{ isAdmin }`) |
 | GET | `/api/admin/feedback` | Every user's feedback, newest first, with a rating summary (admins only, 403 otherwise) |
