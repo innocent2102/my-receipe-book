@@ -41,6 +41,7 @@ import CalendarMonthIcon from '@mui/icons-material/CalendarMonthOutlined';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
 import ChecklistIcon from '@mui/icons-material/Checklist';
+import BoltIcon from '@mui/icons-material/BoltOutlined';
 import {
   AddToGroceryDialog,
   groceryCandidates,
@@ -52,6 +53,12 @@ import { ImportFromPhotoDialog } from '../../components/ImportFromPhotoDialog';
 import { AddRecipeImageDialog } from '../../components/AddRecipeImageDialog';
 import { AiBadge } from '../../components/AiBadge';
 import { useAiFeatures } from '../../lib/aiFeatures';
+import {
+  CalorieEstimateError,
+  requestCalorieEstimate,
+  useCalorieSettings,
+} from '../../lib/calories';
+import type { TranslationKey } from '../../i18n/translations';
 import { AppHeader, floatingBottom } from '../../components/AppHeader';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
@@ -67,11 +74,13 @@ import {
 import { OfflineIndicator } from '../../components/OfflineIndicator';
 import { isOnlineNow, useOnline } from '../../lib/useOnline';
 import {
+  applyServerRecipe,
   getLocalRecipe,
   getLocalRecipes,
   hasLocalRecipes,
   isLocalRecipeId,
   syncedRecipeId,
+  type LocalRecipe,
 } from '../../lib/localDb';
 import {
   RequestError,
@@ -112,6 +121,9 @@ export default function RecipesPage() {
   const { t, tPlural } = useTranslation();
   const online = useOnline();
   const aiFeatures = useAiFeatures(status === 'authenticated' && online);
+  const { settings: calorieSettings } = useCalorieSettings();
+  const calorieTracking = calorieSettings.calorieTracking;
+  const canCountCalories = calorieTracking && aiFeatures.calorie_estimate;
   const signInRequired = useSignInRequired();
   const userId = useLocalUserId();
   const pendingChanges = usePendingRecipeChanges(userId);
@@ -141,6 +153,7 @@ export default function RecipesPage() {
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [bulkDeleteError, setBulkDeleteError] = useState<string | null>(null);
   const [bulkNotice, setBulkNotice] = useState<string | null>(null);
+  const [countingId, setCountingId] = useState<string | null>(null);
   const [sharedUrl, setSharedUrl] = useState<string | undefined>(undefined);
   const [shareNoLink, setShareNoLink] = useState(false);
   const [pageSize, setPageSize] = usePageSize();
@@ -409,6 +422,30 @@ export default function RecipesPage() {
         return;
       }
       throw e;
+    }
+  };
+
+  /** Counts a recipe's calories with AI; the server saves them on the recipe. */
+  const countCalories = async (target: RecipeListItem) => {
+    setCountingId(target.id);
+    try {
+      const estimate = await requestCalorieEstimate<LocalRecipe>({ recipeId: target.id });
+      setRecipes((prev) =>
+        prev.map((item) =>
+          item.id === target.id
+            ? { ...item, calories: estimate.caloriesPerServing }
+            : item
+        )
+      );
+      setBulkNotice(
+        t('calories.counted', { title: target.title, count: estimate.caloriesPerServing })
+      );
+      if (userId && estimate.recipe) await applyServerRecipe(userId, estimate.recipe);
+    } catch (e) {
+      const code = e instanceof CalorieEstimateError ? e.code : 'generic';
+      setBulkNotice(t(`calories.error.${code}` as TranslationKey));
+    } finally {
+      setCountingId(null);
     }
   };
 
@@ -752,8 +789,31 @@ export default function RecipesPage() {
               selectedIds={selectedIds}
               onAddImage={userId ? setImageTarget : undefined}
               onTagClick={toggleTagFilter}
+              showCalories={calorieTracking}
               renderActions={(recipe) => (
                 <>
+                  {canCountCalories && recipe.calories == null ? (
+                    <Tooltip title={t('calories.countRecipe')}>
+                      <span>
+                        <IconButton
+                          aria-label={t('calories.countAria', { title: recipe.title })}
+                          onClick={() => void countCalories(recipe)}
+                          disabled={
+                            deletingId !== null ||
+                            countingId !== null ||
+                            !online ||
+                            isLocalRecipeId(recipe.id)
+                          }
+                        >
+                          {countingId === recipe.id ? (
+                            <CircularProgress size={20} />
+                          ) : (
+                            <BoltIcon />
+                          )}
+                        </IconButton>
+                      </span>
+                    </Tooltip>
+                  ) : null}
                   <IconButton
                     aria-label={t('planner.addAria', { title: recipe.title })}
                     onClick={() => setPlannerTarget(recipe)}
@@ -990,6 +1050,7 @@ export default function RecipesPage() {
         </Alert>
       </Snackbar>
       <PlanRecipeDialog
+        calorieTracking={calorieTracking}
         open={Boolean(plannerTarget)}
         recipe={plannerTarget ?? undefined}
         defaultDate={isoDate(new Date())}

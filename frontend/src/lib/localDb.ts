@@ -25,6 +25,8 @@ export type LocalRecipe = {
   prepTime?: number;
   cookTime?: number;
   servings?: number;
+  /** Kilocalories of one serving. */
+  calories?: number;
   tags?: string[];
   videoUrl?: string;
   imageUrl?: string;
@@ -45,6 +47,8 @@ export type RecipeValues = {
   prepTime?: number;
   cookTime?: number;
   servings?: number;
+  /** Kilocalories of one serving. */
+  calories?: number;
   tags?: string[];
   videoUrl?: string;
   imageUrl?: string;
@@ -208,6 +212,7 @@ function toLocalRecipe(
     prepTime: values.prepTime,
     cookTime: values.cookTime,
     servings: values.servings,
+    calories: values.calories,
     tags: values.tags,
     videoUrl: values.videoUrl,
     imageUrl: values.imageUrl,

@@ -1,9 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import SettingsPage from '@/app/settings/page';
 import { localeNames } from '@/i18n/translations';
-import { jsonResponse, renderWithProviders, stubFetch, tr } from '../utils/render';
+import { fetchCalls, jsonResponse, renderWithProviders, stubFetch, tr } from '../utils/render';
 import { router, signOut, signedIn } from '../utils/nextMocks';
 
 const themeState = vi.hoisted(() => ({
@@ -96,5 +96,80 @@ describe('SettingsPage', () => {
     renderWithProviders(<SettingsPage />);
     expect(screen.queryByRole('button', { name: tr('feedback.menu') })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: tr('admin.menu') })).not.toBeInTheDocument();
+  });
+});
+
+describe('SettingsPage calories', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function setupSettings(initial = { calorieTracking: false, dailyCalorieLimit: 2000 }) {
+    signedIn();
+    let current = initial;
+    const fetchMock = stubFetch((url, init) => {
+      if (url !== '/api/user-settings') return jsonResponse({ success: false }, 404);
+      if (init.method === 'PUT') {
+        current = { ...current, ...(JSON.parse(init.body as string) as object) };
+      }
+      return jsonResponse({ success: true, data: current });
+    });
+    renderWithProviders(<SettingsPage />);
+    return { fetchMock, user: userEvent.setup() };
+  }
+
+  it('turns calorie tracking on when it was turned off', async () => {
+    const { fetchMock, user } = setupSettings();
+    const toggle = await screen.findByRole('checkbox', { name: tr('settings.calories.track') });
+    await waitFor(() => expect(toggle).toBeEnabled());
+    expect(toggle).not.toBeChecked();
+    expect(screen.queryByLabelText(tr('settings.calories.limit'))).not.toBeInTheDocument();
+
+    await user.click(toggle);
+
+    expect(await screen.findByText(tr('settings.calories.saved'))).toBeInTheDocument();
+    expect(toggle).toBeChecked();
+    expect(fetchCalls(fetchMock, 'PUT', '/api/user-settings')[0].body).toEqual({ calorieTracking: true });
+    expect(screen.getByLabelText(tr('settings.calories.limit'))).toHaveValue('2000');
+  });
+
+  it('validates and saves the daily limit', async () => {
+    const { fetchMock, user } = setupSettings({ calorieTracking: true, dailyCalorieLimit: 2000 });
+    const limit = await screen.findByLabelText(tr('settings.calories.limit'));
+    await waitFor(() => expect(limit).toBeEnabled());
+    const save = screen.getByRole('button', { name: tr('settings.calories.save') });
+
+    await user.clear(limit);
+    await user.type(limit, '200');
+    expect(screen.getByText(tr('settings.calories.limitInvalid', { min: 500, max: 10000 }))).toBeInTheDocument();
+    expect(save).toBeDisabled();
+
+    await user.clear(limit);
+    await user.type(limit, '1800');
+    await user.click(save);
+
+    expect(await screen.findByText(tr('settings.calories.saved'))).toBeInTheDocument();
+    expect(fetchCalls(fetchMock, 'PUT', '/api/user-settings')[0].body).toEqual({ dailyCalorieLimit: 1800 });
+  });
+
+  it('shows an error when saving fails', async () => {
+    signedIn();
+    stubFetch((_url, init) =>
+      init.method === 'PUT'
+        ? jsonResponse({ success: false }, 500)
+        : jsonResponse({ success: true, data: { calorieTracking: false, dailyCalorieLimit: 2000 } })
+    );
+    renderWithProviders(<SettingsPage />);
+    const user = userEvent.setup();
+    const toggle = await screen.findByRole('checkbox', { name: tr('settings.calories.track') });
+    await waitFor(() => expect(toggle).toBeEnabled());
+    await user.click(toggle);
+    expect(await screen.findByText(tr('settings.calories.error'))).toBeInTheDocument();
+    expect(toggle).not.toBeChecked();
+  });
+
+  it('cannot be changed when signed out', () => {
+    renderWithProviders(<SettingsPage />);
+    expect(screen.getByRole('checkbox', { name: tr('settings.calories.track') })).toBeDisabled();
   });
 });

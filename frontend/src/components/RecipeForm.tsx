@@ -1,6 +1,7 @@
 'use client';
 
 import { useLayoutEffect, useRef, useState } from 'react';
+import { useSession } from 'next-auth/react';
 import {
   Typography,
   TextField,
@@ -36,6 +37,16 @@ import {
   readImageFromClipboard,
   uploadRecipeImage,
 } from '../lib/recipeImage';
+import { useAiFeatures } from '../lib/aiFeatures';
+import {
+  CalorieEstimateError,
+  MAX_SERVING_CALORIES,
+  parseCaloriesInput,
+  requestCalorieEstimate,
+  useCalorieSettings,
+} from '../lib/calories';
+import { useOnline } from '../lib/useOnline';
+import { AiBadge } from './AiBadge';
 import { RecipeThumbnail } from './RecipeThumbnail';
 
 interface InstructionItem {
@@ -51,6 +62,8 @@ export interface RecipeFormValues {
   prepTime?: number;
   cookTime?: number;
   servings?: number;
+  /** kcal per serving. */
+  calories?: number;
   tags?: string[];
   videoUrl?: string;
   imageUrl?: string;
@@ -102,6 +115,19 @@ export function RecipeForm({
   const [prepTime, setPrepTime] = useState<number | ''>(initialValues?.prepTime ?? '');
   const [cookTime, setCookTime] = useState<number | ''>(initialValues?.cookTime ?? '');
   const [servings, setServings] = useState<number | ''>(initialValues?.servings ?? '');
+  const [calories, setCalories] = useState(
+    initialValues?.calories != null ? String(initialValues.calories) : ''
+  );
+  const [estimating, setEstimating] = useState(false);
+  const [calorieNotice, setCalorieNotice] = useState<
+    { severity: 'success' | 'error'; message: string } | null
+  >(null);
+  const { status: sessionStatus } = useSession();
+  const online = useOnline();
+  const { settings: calorieSettings } = useCalorieSettings();
+  const aiFeatures = useAiFeatures(
+    calorieSettings.calorieTracking && sessionStatus === 'authenticated' && online
+  );
   const [ingredients, setIngredients] = useState<Ingredient[]>(() =>
     (initialValues?.ingredients ?? []).map((ing) => ({ id: generateId(), ...ing }))
   );
@@ -331,6 +357,39 @@ export function RecipeForm({
     await handleImageFile(file);
   };
 
+  const estimateCalories = async () => {
+    setCalorieNotice(null);
+    const named = ingredients
+      .filter((ingredient) => ingredient.name.trim())
+      .map(({ name, amount, unit }) => ({ name: name.trim(), amount, unit }));
+    if (named.length === 0) {
+      setCalorieNotice({ severity: 'error', message: t('calories.error.missing_ingredients') });
+      return;
+    }
+    setEstimating(true);
+    try {
+      const estimate = await requestCalorieEstimate({
+        title: title.trim(),
+        servings: servings ? Number(servings) : undefined,
+        ingredients: named,
+      });
+      setCalories(String(estimate.caloriesPerServing));
+      setCalorieNotice({
+        severity: 'success',
+        message: t('calories.estimated', {
+          count: estimate.caloriesPerServing,
+          total: estimate.totalCalories,
+          servings: estimate.servings,
+        }),
+      });
+    } catch (err) {
+      const code = err instanceof CalorieEstimateError ? err.code : 'generic';
+      setCalorieNotice({ severity: 'error', message: t(`calories.error.${code}` as TranslationKey) });
+    } finally {
+      setEstimating(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -346,6 +405,12 @@ export function RecipeForm({
       return;
     }
 
+    const parsedCalories = parseCaloriesInput(calories);
+    if (parsedCalories === null) {
+      setError(t('calories.invalid'));
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
@@ -357,6 +422,7 @@ export function RecipeForm({
         prepTime: prepTime ? Number(prepTime) : undefined,
         cookTime: cookTime ? Number(cookTime) : undefined,
         servings: servings ? Number(servings) : undefined,
+        calories: parsedCalories,
         tags: tags.length > 0 ? tags : undefined,
         videoUrl: trimmedVideoUrl || undefined,
         imageUrl: imageUrl.trim() || undefined,
@@ -664,6 +730,46 @@ export function RecipeForm({
             ))}
           </Stack>
         </Grid>
+
+        {calorieSettings.calorieTracking ? (
+          <Grid item xs={12}>
+            <Box sx={{ display: 'flex', gap: 2, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+              <TextField
+                label={t('calories.label')}
+                value={calories}
+                onChange={(e) => setCalories(e.target.value)}
+                error={parseCaloriesInput(calories) === null}
+                helperText={
+                  parseCaloriesInput(calories) === null
+                    ? t('calories.invalid')
+                    : t('calories.help')
+                }
+                inputProps={{ inputMode: 'numeric', max: MAX_SERVING_CALORIES }}
+                sx={{ flex: 1, minWidth: 220 }}
+              />
+              {aiFeatures.calorie_estimate ? (
+                <Button
+                  variant="outlined"
+                  sx={{ mt: 1, gap: 1 }}
+                  disabled={estimating}
+                  onClick={() => void estimateCalories()}
+                >
+                  {estimating ? t('calories.counting') : t('calories.count')}
+                  <AiBadge />
+                </Button>
+              ) : null}
+            </Box>
+            {calorieNotice ? (
+              <Alert
+                severity={calorieNotice.severity}
+                sx={{ mt: 1 }}
+                onClose={() => setCalorieNotice(null)}
+              >
+                {calorieNotice.message}
+              </Alert>
+            ) : null}
+          </Grid>
+        ) : null}
 
         {/* Instructions */}
         <Grid item xs={12}>

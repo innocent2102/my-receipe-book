@@ -11,6 +11,12 @@ const weekStart = isoDate(startOfWeek(new Date()));
 const today = isoDate(new Date());
 const nextWeek = isoDate(addDays(weekStart, 7));
 const cacheKey = `planner.week.${weekStart}`;
+const nextDay = isoDate(addDays(weekStart, 1));
+const dayName = (day: string) =>
+  new Intl.DateTimeFormat('en', { weekday: 'long', day: 'numeric', month: 'short' }).format(
+    new Date(`${day}T00:00:00`)
+  );
+const groceryAria = (day: string) => tr('planner.groceryAria', { day: dayName(day) });
 
 const entries = [
   { id: 'p1', date: weekStart, time: '18:45', recipe: { id: 'r1', title: 'Pancakes', description: 'Fluffy' } },
@@ -85,7 +91,7 @@ describe('PlannerPage', () => {
     const { user } = setup();
     await screen.findByText('Pancakes');
     const day = new Date(`${weekStart}T00:00:00`).getDate();
-    await user.click(screen.getByRole('button', { name: new RegExp(`\\b${day}\\b`) }));
+    await user.click(screen.getByRole('button', { name: new RegExp(`^\\S+\\s*${day}$`) }));
     expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' });
   });
 
@@ -181,5 +187,136 @@ describe('PlannerPage', () => {
     expect(await screen.findByText(tr('planner.added', { title: 'Soup' }))).toBeInTheDocument();
     expect(fetchCalls(fetchMock, 'POST', '/api/meal-plans')[0].body).toEqual({ recipeId: 'r2', date: weekStart });
     await waitFor(() => expect(fetchCalls(fetchMock, 'GET', '/api/meal-plans')).toHaveLength(loadsBefore + 1));
+  });
+
+  it('adds the combined ingredients of a whole day to the shopping list', async () => {
+    const day = [
+      {
+        id: 'p1',
+        date: weekStart,
+        recipe: { id: 'r1', title: 'Pancakes', ingredients: [{ name: 'Eggs', amount: 2 }, { name: 'Flour', amount: 200, unit: 'g' }] },
+      },
+      { id: 'p2', date: weekStart, recipe: { id: 'r2', title: 'Omelette', ingredients: [{ name: 'eggs', amount: 3 }] } },
+      { id: 'p3', date: nextDay, recipe: { id: 'r3', title: 'Toast' } },
+    ];
+    const { fetchMock, user } = setup((url) =>
+      url.startsWith('/api/grocery')
+        ? jsonResponse({ success: true, data: { id: 'l', items: [] } })
+        : jsonResponse({ success: true, data: day })
+    );
+    await screen.findByText('Omelette');
+
+    expect(screen.getByRole('button', { name: groceryAria(nextDay) })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: groceryAria(weekStart) }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(tr('planner.groceryDialogTitle', { day: dayName(weekStart) }))).toBeInTheDocument();
+    expect(within(dialog).getAllByRole('checkbox')).toHaveLength(2);
+    expect(within(dialog).getByText('5 · Pancakes, Omelette')).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: tr('common.add') }));
+
+    expect(await screen.findByText(tr('grocery.added.other', { count: 2 }))).toBeInTheDocument();
+    expect(fetchCalls(fetchMock, 'POST', '/api/grocery').map((call) => call.body)).toEqual([
+      { items: [{ name: 'Eggs', amount: 5, unit: '' }] },
+      { items: [{ name: 'Flour', amount: 200, unit: 'g', recipeId: 'r1' }] },
+    ]);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: tr('grocery.viewList') }));
+    expect(router.push).toHaveBeenCalledWith('/grocery');
+  });
+});
+
+describe('PlannerPage calories', () => {
+  const calorieEntries = [
+    { id: 'c1', date: weekStart, recipe: { id: 'r1', title: 'Pancakes', calories: 600 } },
+    { id: 'c2', date: weekStart, recipe: { id: 'r2', title: 'Soup', calories: 1500 } },
+    { id: 'c3', date: weekStart, recipe: { id: 'r3', title: 'Salad' } },
+  ];
+
+  function setupCalories(
+    tracking: boolean,
+    handler: Handler = () => jsonResponse({ success: false }, 500)
+  ) {
+    return setup((url, init) => {
+      if (url === '/api/user-settings') {
+        return jsonResponse({ success: true, data: { calorieTracking: tracking, dailyCalorieLimit: 2000 } });
+      }
+      if (url === '/api/ai-features') return jsonResponse({ success: true, data: { calorie_estimate: true } });
+      if (url.startsWith('/api/meal-plans')) return jsonResponse({ success: true, data: calorieEntries });
+      return handler(url, init);
+    });
+  }
+
+  it('shows the day total against the daily limit and each meal\'s calories', async () => {
+    setupCalories(true);
+    expect(await screen.findByText(tr('planner.calories.total', { total: 2100, limit: 2000 }))).toBeInTheDocument();
+    expect(screen.getByText(tr('planner.calories.over', { count: 100 }))).toBeInTheDocument();
+    expect(screen.getByText(tr('planner.calories.missing', { count: 1 }))).toBeInTheDocument();
+    expect(screen.getByText(tr('calories.kcal', { count: 600 }))).toBeInTheDocument();
+    expect(screen.getAllByTestId('day-calories')).toHaveLength(1);
+  });
+
+  it('counts every planned serving of a meal in the day total', async () => {
+    setup((url) => {
+      if (url === '/api/user-settings') {
+        return jsonResponse({ success: true, data: { calorieTracking: true, dailyCalorieLimit: 2000 } });
+      }
+      if (url === '/api/ai-features') return jsonResponse({ success: true, data: {} });
+      if (url.startsWith('/api/meal-plans')) {
+        return jsonResponse({ success: true, data: [{ ...calorieEntries[0], servings: 2 }, calorieEntries[1]] });
+      }
+      return jsonResponse({ success: false }, 500);
+    });
+    expect(await screen.findByText(tr('planner.calories.total', { total: 2700, limit: 2000 }))).toBeInTheDocument();
+    expect(
+      screen.getByText(tr('planner.calories.mealServings', { count: 1200, servings: 2, perServing: 600 }))
+    ).toBeInTheDocument();
+    expect(screen.getByText(tr('calories.kcal', { count: 1500 }))).toBeInTheDocument();
+  });
+  it('hides every calorie for users who do not track them', async () => {
+    const { fetchMock } = setupCalories(false);
+    await screen.findByText('Salad');
+    await waitFor(() => expect(fetchCalls(fetchMock, 'GET', '/api/user-settings')).toHaveLength(1));
+    expect(screen.queryByTestId('day-calories')).not.toBeInTheDocument();
+    expect(screen.queryByText(tr('calories.kcal', { count: 600 }))).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: tr('calories.countAria', { title: 'Salad' }) })).not.toBeInTheDocument();
+    expect(fetchCalls(fetchMock, 'GET', '/api/ai-features')).toHaveLength(0);
+  });
+
+  it('counts a meal\'s calories with AI and updates the day total and the cache', async () => {
+    const { fetchMock, user } = setupCalories(true, (url) =>
+      url === '/api/recipes/calorie-estimate'
+        ? jsonResponse({
+            success: true,
+            data: {
+              caloriesPerServing: 300,
+              totalCalories: 600,
+              servings: 2,
+              recipe: { id: 'r3', title: 'Salad', ingredients: [], instructions: [], calories: 300 },
+            },
+          })
+        : jsonResponse({ success: false }, 500)
+    );
+    await user.click(
+      await screen.findByRole('button', { name: tr('calories.countAria', { title: 'Salad' }) })
+    );
+
+    expect(await screen.findByText(tr('planner.calories.total', { total: 2400, limit: 2000 }))).toBeInTheDocument();
+    expect(screen.queryByText(tr('planner.calories.missing', { count: 1 }))).not.toBeInTheDocument();
+    expect(screen.getByText(tr('calories.counted', { title: 'Salad', count: 300 }))).toBeInTheDocument();
+    expect(fetchCalls(fetchMock, 'POST', '/api/recipes/calorie-estimate')[0].body).toEqual({ recipeId: 'r3' });
+    await waitFor(async () => {
+      const cached = await readLocal<typeof calorieEntries>('u1', cacheKey);
+      expect(cached?.[2].recipe).toMatchObject({ id: 'r3', calories: 300 });
+    });
+  });
+
+  it('shows why counting failed', async () => {
+    const { user } = setupCalories(true, () => jsonResponse({ success: false, code: 'rate_limited' }, 429));
+    await user.click(
+      await screen.findByRole('button', { name: tr('calories.countAria', { title: 'Salad' }) })
+    );
+    expect(await screen.findByText(tr('calories.error.rate_limited'))).toBeInTheDocument();
   });
 });

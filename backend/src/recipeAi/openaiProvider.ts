@@ -1,18 +1,23 @@
 import OpenAI, { APIConnectionError, APIConnectionTimeoutError, APIError } from 'openai';
 import { AiProviderError } from './errors.js';
 import {
+  CALORIE_SYSTEM_PROMPT,
   DISH_SEARCH_PROMPT,
   RECIPE_SYSTEM_PROMPT,
+  calorieUserPrompt,
   dishSearchPrompt,
   recipeUserPrompt,
 } from './prompts.js';
 import type {
+  CalorieEstimateRequest,
+  CalorieEstimateResult,
   DishSearchRequest,
   DishSearchResult,
   RecipeAiProvider,
   RecipeAiRequest,
   RecipeAiResult,
 } from './provider.js';
+import { AI_CALORIE_JSON_SCHEMA, parseAiCalorieEstimate } from './calorieSchema.js';
 import { AI_RECIPE_JSON_SCHEMA, parseAiRecipe } from './recipeSchema.js';
 
 export type OpenAiProviderOptions = {
@@ -27,6 +32,8 @@ export type OpenAiProviderOptions = {
 const MAX_OUTPUT_TOKENS = 4000;
 /** A dish search only answers with a short list of cited pages. */
 const MAX_SEARCH_OUTPUT_TOKENS = 2000;
+/** A calorie estimate is two numbers; the rest is room for low-effort reasoning. */
+const MAX_CALORIE_OUTPUT_TOKENS = 2000;
 const MAX_DISH_PAGES = 8;
 
 /** Search results carry tracking parameters such as `utm_source=openai`; they are dropped. */
@@ -213,6 +220,48 @@ export function createOpenAiProvider(options: OpenAiProviderOptions): RecipeAiPr
       return {
         // A cut-off answer still carries the searches made so far, so it is used as is.
         pages: collectDishPages(response),
+        model: response.model ?? options.model,
+        usage: response.usage
+          ? { inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens }
+          : undefined,
+      };
+    },
+
+    async estimateCalories(request: CalorieEstimateRequest): Promise<CalorieEstimateResult> {
+      let response: OpenAI.Responses.Response;
+      try {
+        response = await client.responses.create({
+          model: options.model,
+          instructions: CALORIE_SYSTEM_PROMPT,
+          input: [{ role: 'user', content: [{ type: 'input_text', text: calorieUserPrompt(request) }] }],
+          text: {
+            format: {
+              type: 'json_schema',
+              name: 'calorie_estimate',
+              strict: true,
+              schema: AI_CALORIE_JSON_SCHEMA as unknown as Record<string, unknown>,
+            },
+          },
+          reasoning: { effort: 'low' },
+          max_output_tokens: MAX_CALORIE_OUTPUT_TOKENS,
+          store: false,
+        });
+      } catch (error) {
+        throw toProviderError(error);
+      }
+
+      const refusal = findRefusal(response);
+      if (refusal) {
+        throw new AiProviderError('refused', 'The model refused to answer', { refusal });
+      }
+      if (response.status === 'incomplete') {
+        throw new AiProviderError('invalid_output', 'The model answer was cut off', {
+          reason: response.incomplete_details?.reason,
+        });
+      }
+
+      return {
+        estimate: parseAiCalorieEstimate(response.output_text),
         model: response.model ?? options.model,
         usage: response.usage
           ? { inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens }

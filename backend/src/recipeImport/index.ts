@@ -110,6 +110,7 @@ export function mergeDrafts(structured: RecipeDraft | null, ai: RecipeDraft): Re
     prepTime: structured.prepTime ?? ai.prepTime,
     cookTime: structured.cookTime ?? ai.cookTime,
     servings: structured.servings ?? ai.servings,
+    calories: structured.calories ?? ai.calories,
     tags: structured.tags ?? ai.tags,
     videoUrl: structured.videoUrl ?? ai.videoUrl,
     imageUrl: structured.imageUrl ?? ai.imageUrl,

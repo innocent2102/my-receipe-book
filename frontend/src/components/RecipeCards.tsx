@@ -3,6 +3,7 @@
 import { Box, Button, ButtonBase, Card, Checkbox, Chip, Stack, Tooltip, Typography } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import ScheduleIcon from '@mui/icons-material/Schedule';
+import BoltIcon from '@mui/icons-material/BoltOutlined';
 import PeopleOutlineIcon from '@mui/icons-material/PeopleOutline';
 import RestaurantIcon from '@mui/icons-material/Restaurant';
 import AddPhotoIcon from '@mui/icons-material/AddPhotoAlternateOutlined';
@@ -20,6 +21,8 @@ export type RecipeSummary = {
   prepTime?: number;
   cookTime?: number;
   servings?: number;
+  /** Kilocalories of one serving. */
+  calories?: number;
   tags?: string[];
   imageUrl?: string;
   videoUrl?: string;
@@ -80,6 +83,8 @@ type Props = {
   onAddImage?: (recipe: RecipeSummary) => void;
   /** When set, the tag chips on a card are buttons that filter the list by that tag. */
   onTagClick?: (tag: string) => void;
+  /** Shows each recipe's calories per serving as a (non-clickable) chip next to its tags. */
+  showCalories?: boolean;
 };
 
 /** Shared recipe card grid, used by the recipe list. */
@@ -91,6 +96,7 @@ export function RecipeCards({
   selectedIds,
   onAddImage,
   onTagClick,
+  showCalories = false,
 }: Props) {
   return (
     <Box
@@ -111,6 +117,7 @@ export function RecipeCards({
           actions={onToggleSelect ? null : renderActions(recipe)}
           onAddImage={onToggleSelect || !onAddImage ? undefined : () => onAddImage(recipe)}
           onTagClick={onToggleSelect ? undefined : onTagClick}
+          showCalories={showCalories}
           selection={
             onToggleSelect
               ? { selected: selectedIds?.has(recipe.id) ?? false, onToggle: () => onToggleSelect(recipe) }
@@ -129,12 +136,14 @@ function RecipeCard({
   selection,
   onAddImage,
   onTagClick,
+  showCalories,
 }: {
   recipe: RecipeSummary;
   onOpen: () => void;
   actions: ReactNode;
   onAddImage?: () => void;
   onTagClick?: (tag: string) => void;
+  showCalories?: boolean;
   selection?: { selected: boolean; onToggle: () => void };
 }) {
   const { t } = useTranslation();
@@ -142,6 +151,7 @@ function RecipeCard({
   const coverUrl = recipeCoverUrl(recipe);
   const hasImage = coverUrl !== undefined;
   const tags = recipe.tags ?? [];
+  const calories = showCalories && recipe.calories != null ? recipe.calories : null;
 
   const timeTitle = [
     recipe.prepTime != null ? t('recipes.chip.prep', { minutes: recipe.prepTime }) : null,
@@ -291,7 +301,7 @@ function RecipeCard({
         </Box>
       </ButtonBase>
 
-      {tags.length > 0 ? (
+      {tags.length > 0 || calories != null ? (
         // A sibling of the card button so the tag chips can be buttons themselves.
         <Stack
           direction="row"
@@ -322,6 +332,16 @@ function RecipeCard({
               <Chip key={tag} size="small" label={capitalize(tag)} />
             )
           )}
+          {calories != null ? (
+            // Looks like a tag but is information only, so clicks fall through to the card.
+            <Chip
+              size="small"
+              icon={<BoltIcon />}
+              label={t('calories.kcal', { count: calories })}
+              title={t('calories.perServing', { count: calories })}
+              data-testid="recipe-calories-chip"
+            />
+          ) : null}
         </Stack>
       ) : null}
 

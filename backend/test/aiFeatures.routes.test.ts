@@ -24,7 +24,7 @@ describe('GET /api/ai-features', () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
       success: true,
-      data: { url_import_fallback: false, url_import_retry: false, photo_import: false, image_search: false },
+      data: { url_import_fallback: false, url_import_retry: false, photo_import: false, image_search: false, calorie_estimate: false },
     });
   });
 
@@ -33,7 +33,7 @@ describe('GET /api/ai-features', () => {
 
     const res = await api.get('/api/ai-features').set(asUser('ai-all'));
 
-    expect(res.body.data).toEqual({ url_import_fallback: true, url_import_retry: true, photo_import: true, image_search: true });
+    expect(res.body.data).toEqual({ url_import_fallback: true, url_import_retry: true, photo_import: true, image_search: true, calorie_estimate: true });
   });
 
   it('applies the entitlement policy per user and feature', async () => {
@@ -45,7 +45,7 @@ describe('GET /api/ai-features', () => {
     const free = await api.get('/api/ai-features').set(asUser('ai-free'));
     const paid = await api.get('/api/ai-features').set(asUser('ai-paid'));
 
-    expect(free.body.data).toEqual({ url_import_fallback: true, url_import_retry: false, photo_import: false, image_search: false });
-    expect(paid.body.data).toEqual({ url_import_fallback: true, url_import_retry: true, photo_import: true, image_search: true });
+    expect(free.body.data).toEqual({ url_import_fallback: true, url_import_retry: false, photo_import: false, image_search: false, calorie_estimate: false });
+    expect(paid.body.data).toEqual({ url_import_fallback: true, url_import_retry: true, photo_import: true, image_search: true, calorie_estimate: true });
   });
 });

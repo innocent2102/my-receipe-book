@@ -8,6 +8,8 @@ export interface Recipe {
   prepTime?: number; // in minutes
   cookTime?: number; // in minutes
   servings?: number;
+  /** Kilocalories (kcal) of one serving. */
+  calories?: number;
   tags?: string[];
   /** OAuth subject / app user id of the owner */
   userId?: string;

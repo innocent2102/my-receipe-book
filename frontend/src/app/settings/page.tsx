@@ -21,6 +21,7 @@ import { useTheme } from 'next-themes';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { AppHeader } from '../../components/AppHeader';
+import { CalorieSettingsSection } from '../../components/CalorieSettingsSection';
 import { FeedbackDialog } from '../../components/FeedbackDialog';
 import { MeasurementSystemToggle } from '../../components/MeasurementSystemToggle';
 import { useIsAdmin } from '../../lib/admin';
@@ -113,6 +114,10 @@ export default function SettingsPage() {
               {t('settings.unitsHelp')}
             </Typography>
             <MeasurementSystemToggle fullWidth />
+          </Section>
+
+          <Section title={t('settings.calories')}>
+            <CalorieSettingsSection signedIn={Boolean(session?.user)} />
           </Section>
 
           <Section title={t('settings.account')}>
