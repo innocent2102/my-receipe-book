@@ -8,9 +8,14 @@ import {
   Paper,
   CircularProgress,
   Alert,
+  Button,
 } from '@mui/material';
 import { AppHeader } from '../../../../components/AppHeader';
 import CloseIcon from '@mui/icons-material/Close';
+import AddLinkIcon from '@mui/icons-material/AddLink';
+import { ImportFromUrlDialog } from '../../../../components/ImportFromUrlDialog';
+import { applyReimport, describeMissingFields, type ImportInfo, type ImportedRecipeDraft } from '../../../../lib/importDraft';
+import { useCalorieSettings } from '../../../../lib/calories';
 import { RecipeForm, RecipeFormValues } from '../../../../components/RecipeForm';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
@@ -41,6 +46,11 @@ export default function EditRecipePage() {
   const [initialValues, setInitialValues] = useState<RecipeFormValues | null>(null);
   const [source, setSource] = useState<{ sourceUrl?: string; sourceName?: string }>({});
   const [loading, setLoading] = useState(true);
+  const [importOpen, setImportOpen] = useState(false);
+  /** Set once the recipe was imported again; the form then shows the new content. */
+  const [reimport, setReimport] = useState<ImportInfo | null>(null);
+  const [formKey, setFormKey] = useState(0);
+  const { settings: calorieSettings } = useCalorieSettings();
   // A key is translated when rendered, so a message raised before the language settles stays correct.
   const [error, setError] = useState<{ key: TranslationKey } | { text: string } | null>(null);
 
@@ -153,6 +163,17 @@ export default function EditRecipePage() {
     router.refresh();
   };
 
+  /** Replaces the form's content with a fresh import; nothing is saved until the user saves. */
+  const handleReimport = (draft: ImportedRecipeDraft, info: ImportInfo) => {
+    setInitialValues((current) => (current ? applyReimport(current, draft) : current));
+    setSource((current) =>
+      draft.sourceUrl ? { sourceUrl: draft.sourceUrl, sourceName: draft.sourceName } : current
+    );
+    setReimport(info);
+    // The form reads its initial values once; a new key starts it over with the import.
+    setFormKey((key) => key + 1);
+  };
+
   if (signInRequired) {
     return null;
   }
@@ -190,7 +211,41 @@ export default function EditRecipePage() {
               </IconButton>
             </Box>
 
+            <Box sx={{ mb: 3 }}>
+              <Button
+                variant="outlined"
+                size="small"
+                startIcon={<AddLinkIcon />}
+                onClick={() => setImportOpen(true)}
+                disabled={!online}
+              >
+                {t('edit.reimport')}
+              </Button>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                {t('edit.reimportHint')}
+              </Typography>
+            </Box>
+
+            {reimport ? (
+              <Alert severity="success" sx={{ mb: 3 }} onClose={() => setReimport(null)}>
+                {t('edit.reimported')}
+              </Alert>
+            ) : null}
+
+            {reimport?.missing?.length ? (
+              <Alert severity="warning" sx={{ mb: 3 }}>
+                {t('add.importMissing', { fields: describeMissingFields(reimport.missing, t) })}
+              </Alert>
+            ) : null}
+
+            {reimport && initialValues.calories == null && calorieSettings.calorieTracking ? (
+              <Alert severity="info" sx={{ mb: 3 }}>
+                {t('add.importCaloriesHint')}
+              </Alert>
+            ) : null}
+
             <RecipeForm
+              key={formKey}
               initialValues={initialValues}
               linkableRecipes={linkableRecipes.filter((recipe) => recipe.id !== recipeId)}
               submitLabel={t('edit.save')}
@@ -201,6 +256,13 @@ export default function EditRecipePage() {
           </Paper>
         ) : null}
       </Container>
+      <ImportFromUrlDialog
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        defaultUrl={source.sourceUrl}
+        onReplace={handleReimport}
+        recipeId={recipeId}
+      />
     </>
   );
 }

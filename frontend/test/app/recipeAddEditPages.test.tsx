@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import AddRecipePage from '@/app/recipes/add/page';
 import EditRecipePage from '@/app/recipes/[id]/edit/page';
@@ -215,6 +215,128 @@ describe('EditRecipePage', () => {
     });
   });
 
+  describe('importing again', () => {
+    const saved = {
+      ...recipe,
+      description: 'Broken import',
+      tags: ['mine'],
+      rating: 4,
+      notes: 'Kids love it',
+      imageUrl: 'https://example.com/old.jpg',
+      calories: 300,
+      sourceUrl: 'https://example.com/pancakes',
+      sourceName: 'example.com',
+    };
+    const draft = {
+      title: 'Fluffy pancakes',
+      description: 'The real recipe',
+      ingredients: [
+        { name: 'flour', amount: 250, unit: 'g' },
+        { name: 'milk', amount: 300, unit: 'ml' },
+      ],
+      instructions: ['Whisk', 'Fry for 2 minutes'],
+      tags: ['Breakfast', 'MINE'],
+      sourceUrl: 'https://example.com/pancakes',
+      sourceName: 'Example Kitchen',
+    };
+
+    function reimportSetup(fromUrl: (init: RequestInit) => Response) {
+      return setup((url, init) => {
+        if (url === '/api/recipes/from-url') return fromUrl(init);
+        return init.method === 'PUT' ? jsonResponse({ success: true }) : jsonResponse({ success: true, data: saved });
+      });
+    }
+
+    it('replaces the content with a fresh import but keeps what the user added', async () => {
+      const user = userEvent.setup();
+      const fetchMock = reimportSetup(() =>
+        jsonResponse({ success: true, data: draft, meta: { method: 'json-ld', aiUsed: false, missing: ['servings'] } })
+      );
+      await screen.findByDisplayValue('Pancakes');
+
+      await user.click(screen.getByRole('button', { name: tr('edit.reimport') }));
+      const dialog = await screen.findByRole('dialog', { name: tr('urlImport.reimportTitle') });
+      // The source is filled in but not fetched until the user asks.
+      expect(within(dialog).getByRole('textbox', { name: tr('urlImport.urlLabel') })).toHaveValue('https://example.com/pancakes');
+      expect(fetchCalls(fetchMock, 'POST', '/api/recipes/from-url')).toHaveLength(0);
+
+      await user.click(within(dialog).getByRole('button', { name: tr('urlImport.fetch') }));
+      await user.click(await within(dialog).findByRole('button', { name: tr('urlImport.replace') }));
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(await screen.findByDisplayValue('Fluffy pancakes')).toBeInTheDocument();
+      expect(screen.getByDisplayValue('milk')).toBeInTheDocument();
+      expect(screen.getByText(tr('edit.reimported'))).toBeInTheDocument();
+      expect(screen.getByText(tr('add.importMissing', { fields: tr('importMissing.servings') }))).toBeInTheDocument();
+      // Leaving the edit page without saving keeps the recipe as it was.
+      expect(fetchCalls(fetchMock, 'PUT', '/api/recipes')).toHaveLength(0);
+
+      await user.click(screen.getByRole('button', { name: tr('edit.save') }));
+      await waitFor(() => expect(router.push).toHaveBeenCalledWith('/recipes/r%201'));
+      const body = fetchCalls(fetchMock, 'PUT', '/api/recipes')[0].body as Record<string, unknown>;
+      expect(body).toMatchObject({
+        title: 'Fluffy pancakes',
+        description: 'The real recipe',
+        ingredients: [
+          { name: 'flour', amount: 250, unit: 'g' },
+          { name: 'milk', amount: 300, unit: 'ml' },
+        ],
+        instructions: ['Whisk', 'Fry for 2 minutes'],
+        timers: [{ step: 1, seconds: 120, text: '2 minutes' }],
+        tags: ['mine', 'Breakfast'],
+        rating: 4,
+        notes: 'Kids love it',
+        imageUrl: 'https://example.com/old.jpg',
+        sourceUrl: 'https://example.com/pancakes',
+        sourceName: 'Example Kitchen',
+      });
+      // The old calories belonged to the old ingredients.
+      expect(body.calories).toBeUndefined();
+      expect(body.servings).toBeUndefined();
+    });
+
+    it('leaves the form untouched when the import fails again', async () => {
+      const user = userEvent.setup();
+      const fetchMock = reimportSetup(() => jsonResponse({ success: false, code: 'no_recipe_found' }, 422));
+      await screen.findByDisplayValue('Pancakes');
+
+      await user.click(screen.getByRole('button', { name: tr('edit.reimport') }));
+      const dialog = await screen.findByRole('dialog', { name: tr('urlImport.reimportTitle') });
+      await user.click(within(dialog).getByRole('button', { name: tr('urlImport.fetch') }));
+      expect(await within(dialog).findByText(tr('urlImport.error.no_recipe_found'))).toBeInTheDocument();
+      await user.click(within(dialog).getByRole('button', { name: tr('common.cancel') }));
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(screen.getByDisplayValue('Pancakes')).toBeInTheDocument();
+      expect(screen.getByDisplayValue('Broken import')).toBeInTheDocument();
+      expect(screen.queryByText(tr('edit.reimported'))).toBeNull();
+      expect(fetchCalls(fetchMock, 'PUT', '/api/recipes')).toHaveLength(0);
+    });
+
+    it('does not call the recipe being edited a duplicate of its own video', async () => {
+      const user = userEvent.setup();
+      reimportSetup(() =>
+        jsonResponse({
+          success: true,
+          data: draft,
+          meta: {
+            source: 'youtube',
+            method: 'youtube-description',
+            aiUsed: false,
+            video: { title: 'Pancakes', channelTitle: 'Ana' },
+            duplicate: { id: 'r 1', title: 'Pancakes' },
+          },
+        })
+      );
+      await screen.findByDisplayValue('Pancakes');
+      await user.click(screen.getByRole('button', { name: tr('edit.reimport') }));
+      const dialog = await screen.findByRole('dialog', { name: tr('urlImport.reimportTitle') });
+      await user.click(within(dialog).getByRole('button', { name: tr('urlImport.fetch') }));
+
+      expect(await within(dialog).findByRole('button', { name: tr('urlImport.replace') })).toBeInTheDocument();
+      expect(within(dialog).queryByText(tr('urlImport.duplicate', { title: 'Pancakes' }), { exact: false })).toBeNull();
+    });
+  });
   it('shows the not-found message', async () => {
     setup(() => jsonResponse({ success: false }, 404));
     expect(await screen.findByText(tr('detail.notFound'))).toBeInTheDocument();
